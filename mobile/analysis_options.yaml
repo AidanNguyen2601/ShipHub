@@ -1,0 +1,8 @@
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+  errors:
+    # Flutter 3.47+ khuyên chuyển package:flutter/material.dart sang package:material_ui; bản cũ vẫn dùng được.
+    deprecated_member_use: ignore

@@ -1,0 +1,14 @@
+import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { Button, Input, Modal, Select } from 'antd'
+import { Attach, dt, Load, None, options, Tag, ticketKind, ticketStatus, useGet, useSend, vnd } from '../ui'
+import { useCatalog } from '../orderform'
+
+export const Chat = ({ notes }: { notes: any[] }) => <div className="chat">{notes.map(n => <div key={n.id} className={`${n.by === 'Staff' ? 'staff' : ''} ${n.inside ? 'inside' : ''}`}><small>{n.who}, {dt(n.at)}{n.inside && ', ghi chú nội bộ'}</small>{n.text}</div>)}</div>
+export default function Help() {
+  const [sp, setSp] = useSearchParams(), id = sp.get('id'), list = useGet<any[]>('/tickets'), one = useGet<any>(id ? `/tickets/${id}` : null, 15_000), { send, busy } = useSend(), [text, setText] = useState(''), [make, setMake] = useState(false), [kind, setKind] = useState('Other'), cat = useCatalog()
+  return <main className="narrow"><div className="head"><h1>Hỗ trợ</h1><Button type="primary" onClick={() => { setText(''); setMake(true) }}>Gửi yêu cầu</Button></div><p>Cần gấp khi hàng đang trên đường, gọi tổng đài <b>{cat?.hotline}</b>.</p>
+    {id && <section className="panel"><Load q={one}>{t => <><h2><span>{ticketKind[t.kind]}{t.orderCode && `, đơn ${t.orderCode}`}</span><Tag v={t.status} m={ticketStatus} /></h2><Chat notes={t.notes} />{t.refund > 0 && <p className="green">Đã hoàn {vnd(t.refund)} vào ví của bạn.</p>}<Attach owner={`ticket:${t.id}`} canAdd={t.status !== 'Closed'} /><Input.TextArea rows={2} aria-label="Bổ sung" placeholder="Bổ sung thông tin" value={text} onChange={e => setText(e.target.value)} /><Button style={{ marginTop: 8 }} loading={busy} disabled={!text.trim()} onClick={async () => { if (await send('POST', `/tickets/${t.id}/notes`, { text }, 'Đã gửi.')) setText('') }}>Gửi thêm</Button></>}</Load></section>}
+    <Load q={list}>{l => <div className="list">{l.map((t: any) => <a key={t.id} href={`?id=${t.id}`} onClick={e => { e.preventDefault(); setSp({ id: t.id }) }}><div><b>{ticketKind[t.kind]}</b> <Tag v={t.status} m={ticketStatus} /><div className="cut">{t.last}</div><small>{t.code}{t.orderCode && `, đơn ${t.orderCode}`}, {dt(t.at)}</small></div></a>)}{!l.length && <None text="Bạn chưa gửi yêu cầu nào." />}</div>}</Load>
+    <Modal open={make} title="Gửi yêu cầu" okText="Gửi" cancelText="Quay lại" confirmLoading={busy} okButtonProps={{ disabled: !text.trim() }} onCancel={() => setMake(false)} onOk={async () => { const r = await send('POST', '/tickets', { kind, text }, 'Đã gửi.'); if (r) { setMake(false); setText(''); setSp({ id: r.data.id }) } }}><Select style={{ width: '100%', marginBottom: 8 }} aria-label="Loại" value={kind} onChange={setKind} options={options(ticketKind)} /><Input.TextArea rows={4} maxLength={1500} aria-label="Nội dung" placeholder="Bạn cần giúp gì? Có mã đơn thì ghi kèm." value={text} onChange={e => setText(e.target.value)} /></Modal></main>
+}

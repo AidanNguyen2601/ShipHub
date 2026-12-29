@@ -1,0 +1,16 @@
+bin/
+obj/
+node_modules/
+dist/
+.env
+secrets/*.json
+mobile/google-services.json
+backups/
+*.log
+src/Ship.Api/wwwroot/
+mobile/android/
+mobile/ios/
+mobile/build/
+mobile/.dart_tool/
+mobile/.flutter-plugins-dependencies
+mobile/build-log.txt

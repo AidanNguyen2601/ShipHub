@@ -1,0 +1,61 @@
+name: shiphub
+services:
+  postgres:
+    image: postgres:18
+    container_name: shiphub-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shiphub
+      POSTGRES_USER: shiphub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Thiếu POSTGRES_PASSWORD trong .env}
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - shiphub-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shiphub -d shiphub"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    # Không mở cổng ra máy chủ: chỉ web trong cùng mạng Docker dùng được.
+
+  web:
+    build: .
+    image: shiphub-web
+    container_name: shiphub-web
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Ship: Host=postgres;Database=shiphub;Username=shiphub;Password=${POSTGRES_PASSWORD}
+      Jwt__Key: ${JWT_KEY:?Thiếu JWT_KEY trong .env}
+      Seed__AdminPassword: ${ADMIN_PASSWORD:?Thiếu ADMIN_PASSWORD trong .env}
+      Seed__DemoPassword: ${DEMO_PASSWORD:-}
+      Seed__DemoDays: ${DEMO_DAYS:-14}
+      Seed__DemoLive: ${DEMO_LIVE:-0}
+      Map__Provider: ${MAP_PROVIDER:-osm}
+      Map__ServerKey: ${MAP_SERVER_KEY:-}
+      Map__BrowserKey: ${MAP_BROWSER_KEY:-}
+      Map__OsrmUrl: ${MAP_OSRM_URL:-}
+      Map__PhotonUrl: ${MAP_PHOTON_URL:-}
+      Map__TileUrl: ${MAP_TILE_URL:-}
+      # Ví điện tử PayHub, để trống là tắt. NoiHeThong.bat của PayHub điền giúp các dòng này trong .env.
+      PayHub__Url: ${PAYHUB_URL:-}
+      PayHub__Key: ${PAYHUB_KEY:-}
+      PayHub__Secret: ${PAYHUB_SECRET:-}
+      PayHub__Ipn: ${PAYHUB_IPN:-}
+      PayHub__Return: ${PAYHUB_RETURN:-}
+      Push__KeyFile: /secrets/firebase.json
+      TZ: Asia/Ho_Chi_Minh
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8230}:8080"
+    volumes:
+      - shiphub-files:/data/files
+      # Khóa Firebase, chỉ đọc. Chưa có tệp thì phần gửi đẩy đứng yên.
+      - ./secrets:/secrets:ro
+
+volumes:
+  shiphub-db:
+  shiphub-files:
