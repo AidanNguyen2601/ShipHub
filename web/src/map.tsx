@@ -4,6 +4,7 @@ import { AttributionControl, LngLatBounds, Map, Marker, NavigationControl, setWo
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { open } from './api'
+import { t as tx } from './i18n'
 
 setWorkerUrl(workerUrl)
 export interface Pt { lat: number; lng: number }
@@ -19,7 +20,7 @@ export function decode(s: string): Pt[] {
 const shape = (lines: Line[]) => ({ type: 'FeatureCollection' as const, features: lines.filter(l => l.points.length > 1).map(l => ({ type: 'Feature' as const, properties: { color: l.color, width: l.width ?? 5, dash: !!l.dash }, geometry: { type: 'LineString' as const, coordinates: l.points.map(p => [p.lng, p.lat]) } })) })
 
 /** Bản đồ dùng chung. fit đổi thì khung nhìn ôm lại các điểm; còn lại giữ nguyên chỗ người dùng đang xem. */
-export default function MapView({ marks, lines = [], center, fit, onClick, pad = 60, label = 'Bản đồ' }: { marks: Mark[]; lines?: Line[]; center?: Pt; fit?: string; onClick?: (p: Pt) => void; pad?: number | { top: number; bottom: number; left: number; right: number }; label?: string }) {
+export default function MapView({ marks, lines = [], center, fit, onClick, pad = 60, label = tx('Bản đồ') }: { marks: Mark[]; lines?: Line[]; center?: Pt; fit?: string; onClick?: (p: Pt) => void; pad?: number | { top: number; bottom: number; left: number; right: number }; label?: string }) {
   const box = useRef<HTMLDivElement>(null), map = useRef<Map>(null), held = useRef<Record<string, { m: Marker; html: string }>>({}), live = useRef({ marks, onClick })
   const [ready, setReady] = useState(false), [broken, setBroken] = useState(false)
   live.current = { marks, onClick }
@@ -75,5 +76,5 @@ export default function MapView({ marks, lines = [], center, fit, onClick, pad =
     const b = new LngLatBounds(); all.forEach(p => b.extend([p.lng, p.lat]))
     m.fitBounds(b, { padding: pad, maxZoom: 15.5, duration: 500 })
   }, [fit, ready])
-  return <div className="map" role="region" aria-label={label}><div ref={box} />{(broken || base.error) && <p className="mapless">Không mở được bản đồ trên trình duyệt này. Các bước khác vẫn dùng được.</p>}</div>
+  return <div className="map" role="region" aria-label={label}><div ref={box} />{(broken || base.error) && <p className="mapless">{tx('Không mở được bản đồ trên trình duyệt này. Các bước khác vẫn dùng được.')}</p>}</div>
 }

@@ -70,3 +70,27 @@ Giới hạn:
 - **Thao tác của khách và tài xế trên ứng dụng:** không vào nhật ký này. Chúng đã nằm trong diễn biến đơn và sổ giao dịch.
 
 Lọc được theo khoảng ngày, người làm, tên việc và loại dòng (thao tác, có đổi dữ liệu, đăng nhập). Ô tìm kiếm tìm trong nội dung, tên người và địa chỉ IP. Kết quả xuất được ra Excel.
+
+## Ngôn ngữ Anh, Việt
+
+Trang quản trị chọn được tiếng Việt hoặc tiếng Anh, ở trang đăng nhập hoặc trong menu tài khoản (Ngôn ngữ). Lựa chọn lưu theo trình duyệt. Trang của khách luôn dùng tiếng Việt.
+
+Cách làm:
+
+- **Khóa dịch:** chính câu tiếng Việt là khóa, ví dụ `t('Đơn hàng')`. Câu chưa có bản dịch thì hiện tiếng Việt, nên không vỡ trang và dịch dần được.
+- **Câu có chỗ trống:** viết `{tên}`, ví dụ `t('Còn {n} người', { n })`.
+- **Từ điển:** nằm ở `web/src/i18n/en.ts`, chỉ được tải khi chọn tiếng Anh.
+- **Lời báo của máy chủ:** vẫn viết bằng tiếng Việt. Trình duyệt tra cùng từ điển, kể cả câu có chỗ trống như "Còn {a} người trong nhóm…".
+- **Tự dịch ở thành phần dùng chung:** tiêu đề trang và khung, tiêu đề cột bảng (cả khi xuất Excel), nhãn ô nhập, lời báo đã lưu và các bảng tên gọi (trạng thái, vai trò, loại giao dịch…). Chữ ở những chỗ này chỉ cần thêm vào từ điển.
+- **Chữ viết thẳng trong trang:** như tên tab, chữ trong ô tìm kiếm, chữ trên nút, phải bọc bằng `t()` thì mới dịch được.
+- **Tìm câu chưa dịch:** mở trang ở chế độ tiếng Anh, gõ `shipMissing()` trong console của trình duyệt.
+
+Phạm vi hiện tại:
+
+- **Đã dịch:** toàn bộ chữ của trang quản trị, gồm cả phần dùng chung với trang khách (ô đặt đơn, chi tiết đơn, bản đồ).
+- **Giữ nguyên tiếng Việt:**
+  - dữ liệu thật như tên người, địa chỉ, tên loại xe trong danh mục;
+  - diễn biến đơn do máy chủ ghi;
+  - nội dung và tên trường trong nhật ký thao tác.
+- **Thêm chữ mới vào trang:** bọc câu bằng `t()`, thêm bản dịch vào `en.ts`, rồi mở trang ở chế độ tiếng Anh và gõ `shipMissing()` để soát.
+- **Ghi chú tự do gửi về máy chủ** (như ghi chú tăng giá, ghi chú kỳ thuế) được lưu theo ngôn ngữ người dùng đang chọn.
