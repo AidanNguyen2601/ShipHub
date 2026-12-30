@@ -68,6 +68,25 @@ public class AuditLog { public long Id { get; set; } public DateTimeOffset At { 
 /// <summary>Giá trị trước và sau của một trường. Field "*" là cả dòng: thêm mới thì chỉ ghi tên, xóa thì ghi đủ giá trị cũ.</summary>
 public record Change(string Table, string Key, string Field, string? From, string? To);
 public class StoredFile { public Guid Id { get; set; } public string Owner { get; set; } = ""; public string Name { get; set; } = ""; public string ContentType { get; set; } = ""; public long Size { get; set; } public DateTimeOffset At { get; set; } }
+/// <summary>Báo cáo động: một câu SQL chạy trên các view của lược đồ report bằng tài khoản chỉ đọc, kèm cách vẽ biểu đồ.</summary>
+public class ReportDef : Entity
+{
+    public string Name { get; set; } = "";
+    public string Group { get; set; } = "";
+    public string Note { get; set; } = "";
+    public string Sql { get; set; } = "";
+    /// <summary>table, columns, bars hoặc number.</summary>
+    public string Chart { get; set; } = "table";
+    /// <summary>Cột làm nhãn và cột làm giá trị của biểu đồ; để trống là cột đầu và cột số đầu tiên.</summary>
+    public string X { get; set; } = "";
+    public string Y { get; set; } = "";
+    public int? UserId { get; set; }
+    public DateTimeOffset At { get; set; }
+}
+/// <summary>Bảng điều khiển của một người; UserId trống là bảng mặc định của công ty.</summary>
+public class Board : Entity { public int? UserId { get; set; } public List<Widget> Widgets { get; set; } = []; public DateTimeOffset At { get; set; } }
+/// <summary>Một ô trên bảng điều khiển. Kind: stats, todo, days, hours, report. W: số cột trên lưới 12 cột.</summary>
+public record Widget(string Id, string Kind, int W, string? Report = null, string? View = null, string? Period = null, string? Title = null);
 
 // ---------- Cài đặt, bảng giá ----------
 /// <summary>Một dòng duy nhất: cách ghép tài xế, phí hủy, giới hạn tiền thu hộ, tài khoản nhận tiền.</summary>

@@ -54,7 +54,16 @@ public class App : WebApplicationFactory<Program>, IAsyncLifetime
     }
     public Task Do(int region, Func<Ops, ShipDb, Task> act, DateTimeOffset? at = null, string? user = null) => Do(region, async (o, d) => { await act(o, d); return 0; }, at, user);
     public Task InitializeAsync() { _ = Server; return Task.CompletedTask; }
-    async Task IAsyncLifetime.DisposeAsync() { using (var s = Services.CreateScope()) await s.ServiceProvider.GetRequiredService<ShipDb>().Database.EnsureDeletedAsync(); await base.DisposeAsync(); }
+    async Task IAsyncLifetime.DisposeAsync()
+    {
+        using (var s = Services.CreateScope()) await s.ServiceProvider.GetRequiredService<ShipDb>().Database.EnsureDeletedAsync();
+        // Tài khoản chỉ đọc của báo cáo là của cả máy chủ CSDL, không mất theo CSDL thử.
+        var b = new Npgsql.NpgsqlConnectionStringBuilder(_cs);
+        var role = b.Database + "_report";
+        b.Database = "postgres";
+        await using (var c = new Npgsql.NpgsqlConnection(b.ConnectionString)) { await c.OpenAsync(); await new Npgsql.NpgsqlCommand($"DROP ROLE IF EXISTS \"{role}\"", c).ExecuteNonQueryAsync(); }
+        await base.DisposeAsync();
+    }
 }
 
 public static class Ext

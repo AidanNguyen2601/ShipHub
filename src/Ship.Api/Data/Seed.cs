@@ -11,6 +11,8 @@ public static class Seed
         await db.Database.MigrateAsync();
         // CSDL cũ chưa có nhóm quyền: tạo nhóm hệ thống, xếp mỗi người vào nhóm theo vai trò để quyền như trước.
         await Perms.Ensure(db);
+        // Tài khoản chỉ đọc và các view cho báo cáo: tạo lại mỗi lần chạy để luôn khớp với bảng.
+        await sp.GetRequiredService<ReportDb>().Prepare(db);
         if (await db.Users.AnyAsync()) return;
         var password = cfg["Seed:AdminPassword"];
         if (string.IsNullOrWhiteSpace(password)) { password = Passwords.Generate(); log.LogWarning("Mật khẩu admin được sinh tự động: {Password}", password); }

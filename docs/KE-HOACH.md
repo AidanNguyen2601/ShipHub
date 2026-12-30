@@ -118,3 +118,22 @@ Mỗi người tự chỉnh giao diện trong menu tài khoản, mục Giao di�
   - kéo mép tiêu đề để đổi độ rộng cột;
   - mỗi bảng nhớ cách chỉnh của riêng nó, có nút Về mặc định;
   - xuất Excel theo đúng các cột và thứ tự đang hiện.
+
+## Báo cáo và bảng điều khiển
+
+- **Danh sách báo cáo** (menu Quản lý). Trang Báo cáo cũ đổi tên thành Phân tích.
+  - 15 báo cáo chuẩn, chia các nhóm Doanh thu, Đơn hàng, Tài xế, Khách hàng, Chăm sóc khách, Tiền.
+  - Mỗi báo cáo có chọn khoảng ngày, khu vực, biểu đồ, bảng số liệu và xuất Excel.
+  - Báo cáo chuẩn theo vùng dữ liệu: người bị giới hạn khu vực chỉ thấy khu vực của mình. Hai báo cáo nhóm Tiền là số liệu toàn công ty, cần quyền xem tiền.
+- **Báo cáo động** viết bằng SQL (PostgreSQL). Cần quyền mới "Viết báo cáo động bằng SQL", mặc định chỉ Quản trị có.
+  - Chạy bằng một tài khoản CSDL riêng, tạo lại mỗi lần khởi động, chỉ đọc được các view trong lược đồ `report`.
+  - Các view không có mật khẩu, khóa API, số căn cước, tài khoản ngân hàng.
+  - Chỉ một câu SELECT hoặc WITH, tối đa 10 giây, 5.000 dòng, 4 báo cáo chạy cùng lúc.
+  - Tham số có sẵn: `@from`, `@to` (mốc giờ, `@to` không tính), `@regions` (mảng khu vực, rỗng là mọi khu vực).
+  - Người có quyền xem báo cáo chạy được báo cáo đã lưu nhưng không thấy câu SQL. Người bị giới hạn khu vực không xem được báo cáo động.
+  - Thêm, sửa, xóa báo cáo động được ghi nhật ký.
+  - Tài khoản CSDL chính cần quyền tạo vai trò (bản Docker có sẵn). Nếu không, đặt `ConnectionStrings:Report` trỏ tới tài khoản chỉ đọc tự tạo.
+- **Bảng điều khiển** (trang Hôm nay) gồm các ô: số liệu hôm nay, việc cần làm, đơn 14 ngày, đơn theo giờ, và ô báo cáo bất kỳ.
+  - Ô báo cáo chọn cách hiển thị (bảng, cột, thanh ngang, con số) và khoảng ngày (hôm nay, 7 ngày, 30 ngày, tháng này, tháng trước).
+  - Bấm Sắp xếp bảng để thêm, bỏ, kéo đổi chỗ, chọn độ rộng ¼, ⅓, ½, ⅔ hoặc cả hàng.
+  - Bảng lưu trên máy chủ theo từng người. Người quản lý tài khoản đặt được bảng mặc định cho mọi người chưa tự sắp.

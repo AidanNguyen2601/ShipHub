@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Ship.Api.Core;
 using Ship.Api.Data;
+using Ship.Api.Modules;
 using Xunit;
 
 namespace Ship.Tests;
@@ -697,5 +698,84 @@ public class ShipTests(App app) : IClassFixture<App>
         });
         var o = await (await app.As("ketoan")).Get("/money/overview");
         Assert.Equal((0m, 0m), (o.Num("balance"), o.Num("wrong")));
+    }
+
+    /// <summary>Báo cáo chạy bằng tài khoản chỉ đọc: chỉ thấy view của lược đồ report, không ghi được, theo vùng dữ liệu.</summary>
+    [Fact]
+    public async Task Reports_run_read_only_and_follow_region()
+    {
+        const int HN = 2;
+        await app.Do(0, async (_, db) => { if (!await db.Users.AnyAsync(u => u.UserName == "bchn")) { Seed.AddUser(db, "bchn", "Báo cáo Hà Nội", Role.Operations, App.Password, HN); await db.SaveChangesAsync(); } });
+        var (admin, boss, hn) = (await app.As("admin"), await app.As("quanly"), await app.As("bchn"));
+        async Task<HttpStatusCode> Code(HttpClient who, string url) => (await who.GetAsync("/api" + url)).StatusCode;
+        var month = "from=2026-12-01&to=2026-12-31";
+
+        var list = await admin.Get("/reports/list");
+        Assert.True(list.GetProperty("problem").ValueKind == JsonValueKind.Null, list.GetProperty("problem").ToString());
+        Assert.True(list.GetProperty("canSql").GetBoolean());
+        Assert.Equal(StandardReports.All.Length, list.GetProperty("standard").GetArrayLength());
+        foreach (var s in StandardReports.All) Assert.True((await admin.Get($"/reports/run/{s.Id}?{month}")).GetProperty("result").GetProperty("columns").GetArrayLength() > 1, s.Id);
+
+        // Doanh thu theo ngày cộng lại bằng báo cáo doanh thu có sẵn.
+        decimal Sum(JsonElement r, string col) { var res = r.GetProperty("result"); var i = res.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString()).ToList().IndexOf(col); return res.GetProperty("rows").EnumerateArray().Sum(x => x[i].GetDecimal()); }
+        Assert.Equal((await boss.Get($"/reports/revenue?{month}")).GetProperty("total").Num("gross"), Sum(await boss.Get($"/reports/run/s-revenue-day?{month}"), "Cước"));
+
+        // Người giới hạn khu vực: chỉ ra khu vực của mình, không chọn được khu vực khác, không xem số liệu toàn công ty.
+        var byRegion = (await hn.Get($"/reports/run/s-revenue-region?{month}")).GetProperty("result").GetProperty("rows");
+        Assert.All(byRegion.EnumerateArray(), r => Assert.Equal("Hà Nội", r[0].GetString()));
+        Assert.Equal((await boss.Get($"/reports/revenue?{month}&region={HN}")).GetProperty("total").Num("gross"), Sum(await hn.Get($"/reports/run/s-revenue-day?{month}"), "Cước"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Code(hn, $"/reports/run/s-revenue-day?{month}&region={SG}"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Code(boss, $"/reports/run/s-cash?{month}"));
+        Assert.DoesNotContain((await hn.Get("/reports/list")).GetProperty("standard").EnumerateArray(), r => r.GetProperty("id").GetString() == "s-ledger");
+
+        // Báo cáo động: chỉ một câu đọc, không chạm được bảng gốc, không ghi được, dừng sau 10 giây.
+        var day = new { from = "2026-12-01", to = "2026-12-31" };
+        var n = await admin.Post("/reports/try", new { sql = "select count(*) as n from orders where created_at >= @from and created_at < @to and (cardinality(@regions) = 0 or region_id = any(@regions))", day.from, day.to });
+        Assert.True(n.GetProperty("rows")[0][0].GetInt64() > 0);
+        await admin.Fail("/reports/try", new { sql = "update orders set fare = 0", day.from, day.to }, HttpStatusCode.BadRequest, "SELECT");
+        await admin.Fail("/reports/try", new { sql = "select 1; select 2", day.from, day.to }, HttpStatusCode.BadRequest, "một câu");
+        await admin.Fail("/reports/try", new { sql = "select \"PasswordHash\" from public.\"Users\"", day.from, day.to }, HttpStatusCode.BadRequest, "permission denied");
+        await admin.Fail("/reports/try", new { sql = "with x as (delete from report.regions returning 1) select * from x", day.from, day.to }, HttpStatusCode.BadRequest, "Câu SQL lỗi");
+        await admin.Fail("/reports/try", new { sql = "select set_config('role', 'postgres', false)", day.from, day.to }, HttpStatusCode.BadRequest, "Câu SQL lỗi");
+        await admin.Fail("/reports/try", new { sql = "select pg_sleep(30)", day.from, day.to }, HttpStatusCode.BadRequest, "10 giây");
+        Assert.Equal(HttpStatusCode.Forbidden, (await boss.PostAsJsonAsync("/api/reports/try", new { sql = "select 1", day.from, day.to })).StatusCode);
+
+        // Lưu báo cáo động: người có quyền xem báo cáo chạy được nhưng không thấy câu SQL, không sửa được.
+        var id = (await admin.Post("/reports/saved", new { name = "Đơn theo nguồn", group = "Thử", sql = "select source as \"Nguồn\", count(*) as \"Đơn\" from orders where created_at >= @from and created_at < @to group by 1", chart = "bars" })).GetProperty("id").GetString();
+        await admin.Fail("/reports/saved", new { name = "Đơn theo nguồn", sql = "select 1", chart = "table" }, HttpStatusCode.BadRequest, "đã có");
+        var run = await boss.Get($"/reports/run/{id}?{month}");
+        Assert.Equal(JsonValueKind.Null, run.GetProperty("report").GetProperty("sql").ValueKind);
+        Assert.True(run.GetProperty("result").GetProperty("rows").GetArrayLength() > 0);
+        Assert.Equal(HttpStatusCode.Forbidden, await Code(hn, $"/reports/run/{id}?{month}"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await boss.DeleteAsync($"/api/reports/saved/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.DeleteAsync($"/api/reports/saved/{id}")).StatusCode);
+        Assert.Equal(2, await app.Do(0, (_, db) => db.Audit.CountAsync(a => a.Action.EndsWith("báo cáo động") && a.Detail == "Đơn theo nguồn")));
+    }
+
+    /// <summary>Bảng điều khiển riêng từng người, có bảng mặc định của công ty.</summary>
+    [Fact]
+    public async Task Board_is_per_user_with_company_default()
+    {
+        var (admin, boss, acc) = (await app.As("admin"), await app.As("quanly"), await app.As("ketoan"));
+        async Task<HttpStatusCode> Put(HttpClient who, string url, object body) => (await who.PutAsJsonAsync("/api" + url, body)).StatusCode;
+        var first = await boss.Get("/board");
+        Assert.False(first.GetProperty("mine").GetBoolean());
+        Assert.Equal(Boards.First.Count, first.GetProperty("widgets").GetArrayLength());
+
+        var two = new[] { new { id = "x", kind = "stats", w = 12 }, new { id = "y", kind = "days", w = 6 } };
+        Assert.Equal(HttpStatusCode.NoContent, await Put(boss, "/board", new { widgets = two }));
+        Assert.Equal(2, (await boss.Get("/board")).GetProperty("widgets").GetArrayLength());
+        Assert.Equal(HttpStatusCode.BadRequest, await Put(boss, "/board", new { widgets = new[] { new { id = "x", kind = "stats", w = 5 } } }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Put(boss, "/board", new { widgets = new[] { new { id = "x", kind = "report", w = 6 } } }));
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(boss, "/board/default", new { widgets = two }));
+
+        // Mặc định của công ty áp cho người chưa tự sắp; người đã tự sắp giữ bảng của mình cho tới khi về mặc định.
+        Assert.Equal(HttpStatusCode.OK, await Put(admin, "/board/default", new { widgets = new[] { new { id = "z", kind = "hours", w = 4 } } }));
+        Assert.Equal("hours", (await acc.Get("/board")).GetProperty("widgets")[0].GetProperty("kind").GetString());
+        Assert.Equal(2, (await boss.Get("/board")).GetProperty("widgets").GetArrayLength());
+        await boss.DeleteAsync("/api/board");
+        Assert.Equal("hours", (await boss.Get("/board")).GetProperty("widgets")[0].GetProperty("kind").GetString());
+        await admin.DeleteAsync("/api/board/default");
+        Assert.Equal(Boards.First.Count, (await boss.Get("/board")).GetProperty("widgets").GetArrayLength());
     }
 }

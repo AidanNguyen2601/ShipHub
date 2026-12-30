@@ -19,7 +19,7 @@ public partial class ShipDb
     public const int MaxChanges = 300;
 
     /// <summary>Bảng tự sinh liên tục hoặc chính nhật ký: không ghi.</summary>
-    private static readonly HashSet<Type> Quiet = [typeof(AuditLog), typeof(TrackPoint), typeof(Hook), typeof(Device), typeof(Notice)];
+    private static readonly HashSet<Type> Quiet = [typeof(AuditLog), typeof(TrackPoint), typeof(Hook), typeof(Device), typeof(Notice), typeof(Board)];
     /// <summary>Không ghi giá trị, chỉ ghi là đã đổi.</summary>
     private static readonly HashSet<string> Secret = ["PasswordHash", "ApiKeyHash", "Stamp"];
     /// <summary>Thay đổi theo đăng nhập, không phải thao tác của người dùng.</summary>

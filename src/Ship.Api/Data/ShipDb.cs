@@ -11,6 +11,8 @@ public partial class ShipDb(DbContextOptions<ShipDb> options) : DbContext(option
     public DbSet<AuditLog> Audit => Set<AuditLog>();
     public DbSet<PermGroup> PermGroups => Set<PermGroup>();
     public DbSet<StoredFile> Files => Set<StoredFile>();
+    public DbSet<ReportDef> ReportDefs => Set<ReportDef>();
+    public DbSet<Board> Boards => Set<Board>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<TaxRate> TaxRates => Set<TaxRate>();
     public DbSet<Region> Regions => Set<Region>();
@@ -67,6 +69,14 @@ public partial class ShipDb(DbContextOptions<ShipDb> options) : DbContext(option
                 new ValueComparer<List<Change>>((x, y) => x!.SequenceEqual(y!), v => v.Count, v => v.ToList()));
         });
         b.Entity<StoredFile>().HasIndex(x => x.Owner);
+        b.Entity<ReportDef>(e => { e.HasIndex(x => x.Name).IsUnique(); e.Property(x => x.Sql).HasColumnType("text").Metadata.SetMaxLength(null); e.Property(x => x.Note).HasMaxLength(1000); e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.SetNull); });
+        b.Entity<Board>(e =>
+        {
+            e.HasIndex(x => x.UserId).IsUnique().AreNullsDistinct(false);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Widgets).HasColumnType("jsonb").HasConversion(v => JsonSerializer.Serialize(v, JsonSerializerOptions.Web), v => JsonSerializer.Deserialize<List<Widget>>(v, JsonSerializerOptions.Web)!,
+                new ValueComparer<List<Widget>>((x, y) => x!.SequenceEqual(y!), v => v.Count, v => v.ToList()));
+        });
         b.Entity<TaxRate>().HasIndex(x => x.From).IsUnique();
         b.Entity<Region>().HasIndex(x => x.Code).IsUnique();
         b.Entity<VehicleType>().HasIndex(x => x.Code).IsUnique();
