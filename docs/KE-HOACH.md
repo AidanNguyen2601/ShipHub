@@ -94,3 +94,27 @@ Phạm vi hiện tại:
   - nội dung và tên trường trong nhật ký thao tác.
 - **Thêm chữ mới vào trang:** bọc câu bằng `t()`, thêm bản dịch vào `en.ts`, rồi mở trang ở chế độ tiếng Anh và gõ `shipMissing()` để soát.
 - **Ghi chú tự do gửi về máy chủ** (như ghi chú tăng giá, ghi chú kỳ thuế) được lưu theo ngôn ngữ người dùng đang chọn.
+
+## Giao diện, bảng và menu
+
+Mỗi người tự chỉnh giao diện trong menu tài khoản, mục Giao diện. Mọi lựa chọn lưu theo trình duyệt.
+
+- **Vị trí menu:** trái, phải, trên hoặc dưới. Menu trên và dưới gom các trang theo nhóm thành menu thả.
+- **Màu chủ đạo:** 7 màu có sẵn, hoặc tự chọn màu bất kỳ.
+- **Phông và cỡ chữ:** 4 phông (Overpass, phông hệ thống, Arial, Georgia) và 4 cỡ chữ.
+- **Chế độ tối:** chuyển được ngay từ menu tài khoản, không cần mở mục Giao diện.
+- **Menu bên:**
+  - mỗi mục có biểu tượng;
+  - mỗi nhóm gập, mở được bằng cách bấm tên nhóm;
+  - menu thu nhỏ chỉ còn biểu tượng, tên trang hiện khi rê chuột;
+  - nhóm chứa trang đang mở luôn được mở, để biết mình đang ở đâu.
+- **Phím tắt:**
+  - Alt + M: thu nhỏ hoặc mở rộng menu;
+  - Alt + [: gập mọi nhóm;
+  - Alt + ]: mở mọi nhóm.
+- **Bảng danh sách** (mọi bảng có nút Xuất Excel):
+  - chọn 20, 50 hoặc 100 dòng mỗi trang;
+  - nút Cột để ẩn hiện cột và đổi thứ tự, bằng kéo thả hoặc nút lên xuống;
+  - kéo mép tiêu đề để đổi độ rộng cột;
+  - mỗi bảng nhớ cách chỉnh của riêng nó, có nút Về mặc định;
+  - xuất Excel theo đúng các cột và thứ tự đang hiện.
