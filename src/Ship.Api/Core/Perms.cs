@@ -46,6 +46,7 @@ public static class Perms
         new("money.adjust", "Tiền", "Điều chỉnh ví, đảo bút toán", [Ac]),
         new("money.tax", "Tiền", "Ghi nộp thuế, sửa tỷ lệ thuế", [Ac]),
         new("reports.view", "Báo cáo", "Xem báo cáo và doanh thu", [Op, Ac]),
+        new("reports.sql", "Báo cáo", "Viết báo cáo động bằng SQL", []),
         new("pricing.edit", "Cấu hình", "Sửa bảng giá, loại xe, dịch vụ thêm, giờ cao điểm", [Op]),
         new("pricing.surge", "Cấu hình", "Tăng giá theo nhu cầu", [Op]),
         new("vouchers.edit", "Cấu hình", "Sửa mã giảm giá", [Op]),

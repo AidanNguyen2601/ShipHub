@@ -61,6 +61,9 @@ export function tr(vi: string): string {
   return vi
 }
 
+/** Tra đúng nguyên câu, không ghép mẫu, không ghi là thiếu: cho chữ trong dữ liệu, có thể là tên người. */
+export const word = (vi: string): string => lang === 'vi' ? vi : dict[vi] ?? vi
+
 /** Dịch cả bảng tên gọi: { Active: 'Đang chạy' }. */
 export const tm = <T extends Record<string, string>>(m: T): T => lang === 'vi' ? m : Object.fromEntries(Object.entries(m).map(([k, v]) => [k, t(v)])) as T
 

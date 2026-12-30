@@ -6,7 +6,7 @@ import { t, tm, tr } from '../../i18n'
 
 /** Tên bảng dữ liệu; bảng chưa có ở đây thì giữ tên gốc. */
 const tables: Record<string, string> = tm({
-  User: 'Tài khoản', PermGroup: 'Nhóm quyền', Setting: 'Cài đặt', TaxRate: 'Thuế', Region: 'Khu vực', VehicleType: 'Loại xe', Tariff: 'Bảng giá', Extra: 'Dịch vụ thêm', PeakRule: 'Giờ cao điểm', Voucher: 'Mã giảm giá',
+  User: 'Tài khoản', PermGroup: 'Nhóm quyền', ReportDef: 'Báo cáo động', Setting: 'Cài đặt', TaxRate: 'Thuế', Region: 'Khu vực', VehicleType: 'Loại xe', Tariff: 'Bảng giá', Extra: 'Dịch vụ thêm', PeakRule: 'Giờ cao điểm', Voucher: 'Mã giảm giá',
   Customer: 'Khách hàng', Place: 'Địa chỉ', Driver: 'Tài xế', Order: 'Đơn hàng', Stop: 'Điểm giao', OrderExtra: 'Dịch vụ của đơn', TollFee: 'Phí phát sinh', OrderEvent: 'Diễn biến đơn', Trip: 'Chuyến', Offer: 'Lời mời tài xế',
   Account: 'Tài khoản tiền', Txn: 'Giao dịch', Entry: 'Bút toán', CashRequest: 'Lệnh nạp, rút', Ticket: 'Khiếu nại', TicketNote: 'Trao đổi khiếu nại', StoredFile: 'Ảnh',
 })
