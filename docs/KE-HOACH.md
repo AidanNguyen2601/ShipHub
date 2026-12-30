@@ -137,3 +137,18 @@ Mỗi người tự chỉnh giao diện trong menu tài khoản, mục Giao di�
   - Ô báo cáo chọn cách hiển thị (bảng, cột, thanh ngang, con số) và khoảng ngày (hôm nay, 7 ngày, 30 ngày, tháng này, tháng trước).
   - Bấm Sắp xếp bảng để thêm, bỏ, kéo đổi chỗ, chọn độ rộng ¼, ⅓, ½, ⅔ hoặc cả hàng.
   - Bảng lưu trên máy chủ theo từng người. Người quản lý tài khoản đặt được bảng mặc định cho mọi người chưa tự sắp.
+
+## Dữ liệu mẫu và hướng dẫn
+
+- **Dữ liệu mẫu** (khi có `DEMO_PASSWORD`) gồm cả các tính năng quản trị, ngoài đơn, chuyến, tiền, khiếu nại có sẵn:
+  - nhóm quyền tự tạo "Trưởng ca điều phối" và người dùng `truongca`, được cấp riêng quyền sửa khách và bị thu hồi riêng quyền gom chuyến;
+  - quản lý chỉ một khu vực `quanlyhn`;
+  - ba báo cáo động mẫu: đơn theo nguồn đặt, thu hộ theo shop, tài xế ít đơn;
+  - bảng điều khiển riêng của kế toán `ketoan`;
+  - vài lần đăng nhập, có một lần sai, trong nhật ký.
+- **Trang Hướng dẫn** (menu Trợ giúp), viết sẵn tiếng Việt và tiếng Anh:
+  - 13 kịch bản nghiệp vụ từng bước, có liên kết tới đúng trang. Kịch bản người xem chưa có quyền làm thì được đánh dấu.
+  - Mô tả từng màn hình và câu hỏi thường gặp.
+  - Bảng tài khoản mẫu, chỉ hiện khi máy chủ có dữ liệu mẫu.
+  - Có ô tìm trong hướng dẫn và mục lục bám bên trái.
+- Nội dung nằm ở `web/src/admin/guide.ts`. Khi đổi một luồng nghiệp vụ, sửa kịch bản tương ứng ở đây.

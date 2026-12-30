@@ -1314,5 +1314,24 @@ const en: Record<string, string> = {
   'Khiếu nại.': 'Tickets.',
   'Lệnh nạp, rút ví và trả tiền thu hộ.': 'Wallet top-ups, withdrawals and COD payouts.',
   'Bút toán sổ cái: mỗi giao dịch có các dòng cộng trừ vào từng loại tài khoản.': 'Ledger entries: each transaction adds to or subtracts from each account type.',
+
+  // ---------- Hướng dẫn ----------
+  'Trợ giúp': 'Help',
+  'Hướng dẫn': 'Guide',
+  'Tìm trong hướng dẫn': 'Search the guide',
+  'Mục lục': 'Contents',
+  'Bắt đầu': 'Getting started',
+  'Tài khoản mẫu': 'Demo accounts',
+  'Kịch bản nghiệp vụ': 'Business scenarios',
+  'Từng màn hình': 'Screen by screen',
+  'Câu hỏi thường gặp': 'Frequently asked questions',
+  'Ai làm': 'Who',
+  'Mở trang': 'Open page',
+  'Bạn chưa có quyền làm việc này': 'You do not have permission for this',
+  'Không có kịch bản nào khớp.': 'No scenario matches.',
+  'Menu bên trái chia theo nhóm việc. Bạn chỉ thấy những trang mình có quyền. Ô tìm kiếm trên cùng tìm đơn, tài xế, khách theo mã, điện thoại, tên hoặc địa chỉ.': 'The menu on the left is grouped by area of work. You only see pages you have permission for. The search box at the top finds orders, drivers and customers by code, phone, name or address.',
+  'Trang Hôm nay là bảng điều khiển: số liệu trong ngày, việc cần làm và các báo cáo bạn chọn. Dòng màu đỏ là việc cần xử lý ngay.': 'Today is the dashboard: today\'s figures, to-dos and the reports you choose. Red lines need action right away.',
+  'Mỗi kịch bản dưới đây là một việc trọn vẹn, từng bước, kèm liên kết tới đúng trang. Kịch bản bạn chưa có quyền làm được đánh dấu để biết cần nhờ ai.': 'Each scenario below is one complete task, step by step, with links to the right pages. Scenarios you lack permission for are marked so you know to ask someone.',
+  'Máy chủ này có dữ liệu mẫu. Mọi tài khoản mẫu dùng mật khẩu DEMO_PASSWORD trong tệp .env. Đăng nhập bằng từng vai trò để thấy mỗi người nhìn hệ thống khác nhau thế nào.': 'This server has demo data. Every demo account uses the DEMO_PASSWORD from the .env file. Sign in as each role to see how the system looks to each person.',
 }
 export default en

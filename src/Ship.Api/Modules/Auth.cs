@@ -89,9 +89,9 @@ public static class Auth
     }
     public static void MapStaff(RouteGroupBuilder api)
     {
-        api.MapGet("/auth/me", async (Me me, ShipDb db, Ops ops) => new
+        api.MapGet("/auth/me", async (Me me, ShipDb db, Ops ops, IConfiguration cfg) => new
         {
-            user = new { me.User.Id, me.User.UserName, me.User.FullName, me.User.Role, me.User.RegionIds, me.User.MustChangePassword }, perms = me.Perms.Order(), today = Clock.Today, supportLimit = (await ops.Set()).SupportLimit,
+            user = new { me.User.Id, me.User.UserName, me.User.FullName, me.User.Role, me.User.RegionIds, me.User.MustChangePassword }, perms = me.Perms.Order(), today = Clock.Today, supportLimit = (await ops.Set()).SupportLimit, demo = cfg["Seed:DemoPassword"] is { Length: >= 8 },
             regions = await db.Regions.Where(r => r.IsActive && (me.User.RegionIds.Count == 0 || me.User.RegionIds.Contains(r.Id))).OrderBy(r => r.Id).ToListAsync(), vehicles = await db.VehicleTypes.OrderBy(v => v.SortOrder).ToListAsync()
         });
         api.MapPost("/auth/change-password", (ChangePasswordReq r, Me me, ShipDb db, IConfiguration cfg) => Change(r, me.User, db, cfg));
