@@ -10,13 +10,14 @@ import './admin.css'
 
 const Today = lazy(() => import('./pages/Today')), Live = lazy(() => import('./pages/Live')), Orders = lazy(() => import('./pages/Orders')), NewOrder = lazy(() => import('./pages/NewOrder')), Batches = lazy(() => import('./pages/Batches')), Drivers = lazy(() => import('./pages/Drivers')), Customers = lazy(() => import('./pages/Customers')), Tickets = lazy(() => import('./pages/Tickets')), Money = lazy(() => import('./pages/Money')), Reports = lazy(() => import('./pages/Reports')), Setup = lazy(() => import('./pages/Setup'))
 
-type Item = [path: string, name: string, roles: Role[], page: ReactNode, more?: string[]]
-const all: Role[] = ['Operations', 'Dispatcher', 'DriverCare', 'Accountant', 'Support'], crew: Role[] = ['Operations', 'Dispatcher']
+/** perms: cần ít nhất một trong các quyền; để trống là mọi nhân viên. */
+type Item = [path: string, name: string, perms: string[], page: ReactNode, more?: string[]]
+const money = ['money.view']
 const menu: [string, Item[]][] = [
-  ['Điều hành', [['/', 'Hôm nay', all, <Today />], ['/ban-do', 'Bản đồ trực tiếp', [...crew, 'Support'], <Live />], ['/don', 'Đơn hàng', all, <Orders />, ['/don/:id']], ['/dat-ho', 'Đặt hộ khách', [...crew, 'Support'], <NewOrder />], ['/gom', 'Gom chuyến', crew, <Batches />]]],
-  ['Con người', [['/tai-xe', 'Tài xế', all, <Drivers />, ['/tai-xe/:id']], ['/khach', 'Khách hàng', ['Operations', 'Dispatcher', 'Accountant', 'Support'], <Customers />, ['/khach/:id']], ['/khieu-nai', 'Khiếu nại', ['Operations', 'Dispatcher', 'DriverCare', 'Support'], <Tickets />, ['/khieu-nai/:id']]]],
-  ['Tiền', [['/tien', 'Đối soát', ['Accountant'], <Money />], ['/nap-rut', 'Nạp, rút', ['Accountant'], <Money />], ['/thu-ho', 'Tiền thu hộ', ['Accountant'], <Money />], ['/so', 'Sổ giao dịch', ['Accountant'], <Money />], ['/thue', 'Thuế tài xế', ['Accountant'], <Money />], ['/bang-ke', 'Bảng kê hóa đơn', ['Accountant'], <Money />]]],
-  ['Quản lý', [['/bao-cao', 'Báo cáo', ['Operations', 'Accountant'], <Reports />], ['/bang-gia', 'Bảng giá', ['Operations'], <Setup />], ['/khuyen-mai', 'Mã giảm giá', ['Operations'], <Setup />], ['/thiet-lap', 'Thiết lập', ['Operations', 'Accountant'], <Setup />]]],
+  ['Điều hành', [['/', 'Hôm nay', [], <Today />], ['/ban-do', 'Bản đồ trực tiếp', ['dispatch.view'], <Live />], ['/don', 'Đơn hàng', ['orders.view'], <Orders />, ['/don/:id']], ['/dat-ho', 'Đặt hộ khách', ['orders.create'], <NewOrder />], ['/gom', 'Gom chuyến', ['batches.manage'], <Batches />]]],
+  ['Con người', [['/tai-xe', 'Tài xế', ['drivers.view'], <Drivers />, ['/tai-xe/:id']], ['/khach', 'Khách hàng', ['customers.view'], <Customers />, ['/khach/:id']], ['/khieu-nai', 'Khiếu nại', ['tickets.view'], <Tickets />, ['/khieu-nai/:id']]]],
+  ['Tiền', [['/tien', 'Đối soát', money, <Money />], ['/nap-rut', 'Nạp, rút', money, <Money />], ['/thu-ho', 'Tiền thu hộ', money, <Money />], ['/so', 'Sổ giao dịch', money, <Money />], ['/thue', 'Thuế tài xế', money, <Money />], ['/bang-ke', 'Bảng kê hóa đơn', money, <Money />]]],
+  ['Quản lý', [['/bao-cao', 'Báo cáo', ['reports.view'], <Reports />], ['/bang-gia', 'Bảng giá', ['pricing.edit'], <Setup />], ['/khuyen-mai', 'Mã giảm giá', ['vouchers.edit'], <Setup />], ['/thiet-lap', 'Thiết lập', ['settings.edit', 'regions.edit', 'notify.view', 'money.tax', 'users.manage', 'audit.view'], <Setup />]]],
 ]
 const home: Partial<Record<Role, string>> = { Dispatcher: '/ban-do', DriverCare: '/tai-xe', Accountant: '/nap-rut', Support: '/khieu-nai' }
 /** Số liệu toàn công ty: máy chủ chặn tài khoản giới hạn khu vực, nên menu cũng ẩn. */
@@ -41,7 +42,7 @@ function Password({ forced, onDone, onCancel }: { forced?: boolean; onDone: () =
 function Shell({ s, onPassword }: { s: Session; onPassword: () => void }) {
   const nav = useNavigate(), at = useLocation(), [show, setShow] = useState(false)
   useEffect(() => { setShow(false); scrollTo(0, 0) }, [at.pathname])
-  const may = (path: string, who: Role[]) => s.is(...who) && (s.allRegions || !companyWide.has(path))
+  const may = (path: string, need: string[]) => (!need.length || s.can(...need)) && (s.allRegions || !companyWide.has(path))
   const groups = menu.map(([g, items]) => [g, items.filter(i => may(i[0], i[2]))] as const).filter(g => g[1].length), w = useGet<any>('/dashboard', 15_000).data
   const count: Record<string, [number, boolean?]> = w ? { '/ban-do': [w.alerts, true], '/gom': [w.today.batch], '/tai-xe': [w.pendingDrivers], '/khieu-nai': [w.tickets], '/nap-rut': [w.cash] } : {}
   const own = home[s.user.role], first = own && may(own, menu.flatMap(m => m[1]).find(i => i[0] === own)![2]) ? own : '/', wide = at.pathname === '/ban-do' || at.pathname === '/dat-ho'
@@ -63,7 +64,7 @@ function Gate() {
   if (!me.data) return <div className="spin"><Spin /></div>
   const { user, ...rest } = me.data
   if (user.mustChangePassword || pw) return <Password forced={user.mustChangePassword} onDone={() => { setPw(false); me.refetch() }} onCancel={() => user.mustChangePassword ? out() : setPw(false)} />
-  return <Shell onPassword={() => setPw(true)} s={{ user, ...rest, is: (...r) => user.role === 'Admin' || user.role === 'Owner' || r.includes(user.role), logout: out, allRegions: !user.regionIds?.length }} />
+  return <Shell onPassword={() => setPw(true)} s={{ user, ...rest, can: (...k: string[]) => k.some(x => rest.perms.includes(x)), logout: out, allRegions: !user.regionIds?.length }} />
 }
 export default function Admin() {
   return <ConfigProvider locale={viVN} theme={{ token: { colorPrimary: '#C2185B', colorLink: '#A8124C', colorSuccess: '#22744A', colorSuccessBg: '#DDEFE4', colorSuccessBorder: '#9CCBB0', colorWarningBg: '#FCF0CC', colorErrorBg: '#F8DACE', colorWarning: '#EBA900', colorError: '#B4380C', colorTextBase: '#2F2833', borderRadius: 3, fontFamily: "'Overpass', sans-serif", fontSize: 15, controlHeight: 36, colorBorder: '#ABA5B0', controlItemBgActive: '#F8DCE7' }, components: { Table: { headerBg: '#E1E4DF', headerColor: '#2F2833', cellPaddingBlockMD: 8, cellPaddingInlineMD: 11 }, Button: { fontWeight: 600 } } }}><AntApp><Gate /></AntApp></ConfigProvider>

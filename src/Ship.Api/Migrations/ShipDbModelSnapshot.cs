@@ -1074,6 +1074,46 @@ namespace Ship.Api.Migrations
                     b.ToTable("Peaks");
                 });
 
+            modelBuilder.Entity("Ship.Api.Data.PermGroup", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Everything")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.PrimitiveCollection<List<string>>("Perms")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<string>("System")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.HasIndex("System")
+                        .IsUnique();
+
+                    b.ToTable("PermGroups");
+                });
+
             modelBuilder.Entity("Ship.Api.Data.Place", b =>
                 {
                     b.Property<int>("Id")
@@ -1812,6 +1852,10 @@ namespace Ship.Api.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
+                    b.PrimitiveCollection<List<string>>("Denies")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
                     b.Property<int>("FailedLogins")
                         .HasColumnType("integer");
 
@@ -1819,6 +1863,14 @@ namespace Ship.Api.Migrations
                         .IsRequired()
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
+
+                    b.PrimitiveCollection<List<string>>("Grants")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.PrimitiveCollection<List<int>>("GroupIds")
+                        .IsRequired()
+                        .HasColumnType("integer[]");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");

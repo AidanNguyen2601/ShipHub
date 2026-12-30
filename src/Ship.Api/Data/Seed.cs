@@ -9,6 +9,8 @@ public static class Seed
     {
         var db = sp.GetRequiredService<ShipDb>();
         await db.Database.MigrateAsync();
+        // CSDL cũ chưa có nhóm quyền: tạo nhóm hệ thống, xếp mỗi người vào nhóm theo vai trò để quyền như trước.
+        await Perms.Ensure(db);
         if (await db.Users.AnyAsync()) return;
         var password = cfg["Seed:AdminPassword"];
         if (string.IsNullOrWhiteSpace(password)) { password = Passwords.Generate(); log.LogWarning("Mật khẩu admin được sinh tự động: {Password}", password); }
@@ -67,7 +69,7 @@ public static class Seed
 
     public static User AddUser(ShipDb db, string name, string full, Role role, string password, params int[] regions)
     {
-        var u = new User { UserName = name, FullName = full, Role = role, RegionIds = [.. regions] };
+        var u = new User { UserName = name, FullName = full, Role = role, RegionIds = [.. regions], GroupIds = Perms.GroupOf(db, role) is { } g ? [g] : [] };
         Passwords.Set(u, password);
         return db.Users.Add(u).Entity;
     }

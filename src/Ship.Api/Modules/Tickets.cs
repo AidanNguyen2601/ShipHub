@@ -56,7 +56,7 @@ public static class Tickets
     }
     public static void Map(RouteGroupBuilder api)
     {
-        var g = api.MapGroup("/tickets").Allow(Role.Support, Role.Operations, Role.Dispatcher, Role.DriverCare);
+        var g = api.MapGroup("/tickets").Need("tickets.view");
         g.MapGet("/", async (ShipDb db, Me me, string? tab, string? q, int? page, int? size) =>
         {
             var text = q.Cut(60);
@@ -64,7 +64,7 @@ public static class Tickets
                 .Select(t => new { t.Id, t.Code, t.Kind, t.Status, t.At, t.Refund, OrderCode = t.Order!.Code, Customer = t.Customer!.Name, Driver = t.Driver!.FullName, Staff = t.User!.FullName, First = t.Notes.OrderBy(n => n.Id).Select(n => n.Text).First(), LastBy = t.Notes.OrderByDescending(n => n.Id).Select(n => n.By).First() }).Paged(page ?? 1, size);
         });
         g.MapGet("/{id:int}", async (int id, ShipDb db, Me me) => { await me.Ticket(db, id); return await One(db, id, true); });
-        g.MapPost("/", (StaffTicketReq r, Ops ops) => ops.Run(async () => { await ops.Me.Order(ops.Db, r.OrderId); var t = New(r.Kind, await ops.Order(r.OrderId), r.Text.Need("nội dung", 2000), By.Staff, ops.Me.Name); (t.UserId, t.Status) = (ops.Me.Id, TicketStatus.Working); ops.Db.Tickets.Add(t); await ops.Db.SaveChangesAsync(); return new { t.Id }; }));
+        g.MapPost("/", (StaffTicketReq r, Ops ops) => ops.Run(async () => { await ops.Me.Order(ops.Db, r.OrderId); var t = New(r.Kind, await ops.Order(r.OrderId), r.Text.Need("nội dung", 2000), By.Staff, ops.Me.Name); (t.UserId, t.Status) = (ops.Me.Id, TicketStatus.Working); ops.Db.Tickets.Add(t); await ops.Db.SaveChangesAsync(); return new { t.Id }; })).Need("tickets.handle");
         g.MapPost("/{id:int}/notes", (int id, TextReq r, Ops ops) => ops.Run(async () =>
         {
             var t = await ops.Db.Tickets.Mine(ops.Me).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khiếu nại");
@@ -72,7 +72,7 @@ public static class Tickets
             t.UserId ??= ops.Me.Id;
             ops.Db.Set<TicketNote>().Add(new() { TicketId = id, At = Clock.UtcNow, By = By.Staff, Who = ops.Me.Name, Text = r.Text.Need("nội dung", 2000), Inside = r.Inside });
             if (!r.Inside) await Answer(ops, t, $"Trả lời khiếu nại {t.Code}", r.Text!);
-        }));
+        })).Need("tickets.handle");
         g.MapPost("/{id:int}/close", (int id, TextReq r, Ops ops) => ops.Run(async () =>
         {
             var t = await ops.Db.Tickets.Mine(ops.Me).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khiếu nại");
@@ -81,7 +81,7 @@ public static class Tickets
             t.UserId ??= ops.Me.Id;
             ops.Db.Set<TicketNote>().Add(new() { TicketId = id, At = Clock.UtcNow, By = By.Staff, Who = ops.Me.Name, Text = r.Text.Need("kết quả xử lý", 2000) });
             await Answer(ops, t, $"Đã xử lý khiếu nại {t.Code}", r.Text!);
-        }));
+        })).Need("tickets.handle");
         // Nhân viên chăm sóc hoàn trong hạn mức; vượt mức cần quản lý vận hành.
         g.MapPost("/{id:int}/refund", (int id, RefundReq r, Ops ops) => ops.Run(async () =>
         {
@@ -89,7 +89,7 @@ public static class Tickets
             var limit = (await ops.Set()).SupportLimit;
             var amount = r.Amount.Whole();
             AppError.If(amount <= 0 || t.CustomerId is null, "Số tiền không hợp lệ.");
-            if (!ops.Me.Is(Role.Operations)) AppError.If(!ops.Me.Is(Role.Support) || t.Refund + amount > limit, $"Hạn mức hoàn của bạn là {limit.Vnd()} mỗi khiếu nại. Hãy nhờ quản lý vận hành.");
+            if (!ops.Me.Can("tickets.refundAny")) AppError.If(!ops.Me.Can("tickets.refund") || t.Refund + amount > limit, $"Hạn mức hoàn của bạn là {limit.Vnd()} mỗi khiếu nại. Hãy nhờ quản lý vận hành.");
             AppError.If(amount > 50_000_000, "Mỗi lần hoàn tối đa 50.000.000 đ.");
             AppError.If(r.FromDriver && t.DriverId is null, "Khiếu nại này không gắn với tài xế nào.");
             var order = t.OrderId is { } oid ? await ops.Db.Orders.FirstAsync(o => o.Id == oid) : null;
@@ -102,6 +102,6 @@ public static class Tickets
             if (r.FromDriver) ops.TellDriver(t.DriverId!.Value, NoticeKind.Money, $"Ví bị trừ {amount.Vnd()} để bồi thường", $"{why}. Khiếu nại {t.Code}.");
             ops.Db.Set<TicketNote>().Add(new() { TicketId = id, At = Clock.UtcNow, By = By.Staff, Who = ops.Me.Name, Text = $"Hoàn {amount.Vnd()} vào ví khách. Lý do: {why}" });
             ops.Log("Bồi hoàn", $"{t.Code}: {amount.Vnd()}, {(r.FromDriver ? "tài xế" : "công ty")} chịu");
-        }));
+        })).Need("tickets.refund", "tickets.refundAny");
     }
 }
