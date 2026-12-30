@@ -28,6 +28,8 @@ public static class CustomerApi
         AppError.If(r.Stops is not { Count: >= 2 and <= 41 }, "Đơn cần một điểm lấy và ít nhất một điểm giao.");
         var points = r.Stops.Select(s => new Pt(s.Lat, s.Lng)).ToList();
         var region = await ops.RegionOf(points[0]);
+        // Nhân viên giới hạn khu vực chỉ đặt hộ đơn lấy hàng trong khu vực của mình.
+        ops.Me.Need(region.Id);
         await ops.Map.Route(points);
         return await ops.Run(region.Id, () => ops.Place(customer, r, source));
     }

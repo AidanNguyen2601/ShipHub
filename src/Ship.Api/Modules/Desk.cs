@@ -23,14 +23,13 @@ public static class Desk
         var region = await ops.Db.Trips.Where(o => o.Id == trip).Select(o => (int?)o.RegionId).FirstOrDefaultAsync();
         return region is { } r && ops.Me.Sees(r) ? r : throw AppError.NotFound("Chuyến");
     }
-    private static IQueryable<T> See<T>(IQueryable<T> q, Me me, System.Linq.Expressions.Expression<Func<T, bool>> inside) => me.User.RegionIds.Count == 0 ? q : q.Where(inside);
 
     public static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/orders", async (ShipDb db, Me me, string? tab, string? q, int? region, ServiceKind? service, DateOnly? from, DateOnly? to, int? customer, int? driver, int? page, int? size) =>
         {
-            var x = Views.Filter(See(db.Orders.AsNoTracking(), me, o => me.User.RegionIds.Contains(o.RegionId)), tab, q);
-            if (region is { } r) x = x.Where(o => o.RegionId == r);
+            var x = Views.Filter(db.Orders.AsNoTracking().Mine(me), tab, q);
+            if (me.Region(region) is { } r) x = x.Where(o => o.RegionId == r);
             if (service is { } s) x = x.Where(o => o.Service == s);
             if (customer is { } c) x = x.Where(o => o.CustomerId == c);
             if (driver is { } d) x = x.Where(o => o.Trip!.DriverId == d);
@@ -83,17 +82,18 @@ public static class Desk
         api.MapGet("/live", async (ShipDb db, Me me, Ops ops, int? region) =>
         {
             var (now, fresh) = (Clock.UtcNow, Clock.UtcNow.AddMinutes(-15));
-            var trips = await See(db.Trips.AsNoTracking(), me, t => me.User.RegionIds.Contains(t.RegionId)).Where(t => (region == null || t.RegionId == region) && (t.Status == TripStatus.Searching || t.Status == TripStatus.Active)).OrderBy(t => t.SearchAt).Select(t => new
+            region = me.Region(region);
+            var trips = await db.Trips.AsNoTracking().Mine(me).Where(t => (region == null || t.RegionId == region) && (t.Status == TripStatus.Searching || t.Status == TripStatus.Active)).OrderBy(t => t.SearchAt).Select(t => new
             {
                 t.Id, t.Code, t.Status, t.Service, t.RegionId, t.VehicleTypeId, Vehicle = t.VehicleType!.Name, t.VehicleType.Icon, t.SearchAt, t.OpenAt, t.AlertAt, t.AssignedAt, t.DriverId, t.WeightKg, t.DistanceM, t.Line, Driver = t.Driver!.FullName, t.Driver.Plate,
                 Offer = t.Offers.Where(f => f.Answer == null).Select(f => new { f.Driver!.FullName, f.ExpiresAt }).FirstOrDefault(), Asked = t.Offers.Count,
                 Orders = t.Orders.Where(o => o.Status != OrderStatus.Cancelled).Select(o => new { o.Id, o.Code, o.Status, o.Goods, Customer = o.Customer!.Name, o.CodTotal }).ToList(),
                 Stops = t.Orders.Where(o => o.Status != OrderStatus.Cancelled).SelectMany(o => o.Stops).OrderBy(s => s.TripSeq).Select(s => new { s.Id, s.OrderId, s.Seq, s.TripSeq, s.Address, s.Name, s.Lat, s.Lng, s.Status }).ToList()
             }).Take(500).ToListAsync();
-            var drivers = await See(db.Drivers.AsNoTracking(), me, d => me.User.RegionIds.Contains(d.RegionId)).Where(d => d.Status == DriverStatus.Active && d.Lat != null && (region == null || d.RegionId == region) && (d.Online && d.SeenAt > fresh || db.Trips.Any(t => t.DriverId == d.Id && t.Status == TripStatus.Active))).Select(d => new { d.Id, d.FullName, d.Phone, d.Plate, d.VehicleTypeId, d.VehicleType!.Icon, d.Lat, d.Lng, d.Heading, d.SeenAt, d.Online, TripId = db.Trips.Where(t => t.DriverId == d.Id && t.Status == TripStatus.Active).Select(t => (int?)t.Id).FirstOrDefault() }).Take(3000).ToListAsync();
+            var drivers = await db.Drivers.AsNoTracking().Mine(me).Where(d => d.Status == DriverStatus.Active && d.Lat != null && (region == null || d.RegionId == region) && (d.Online && d.SeenAt > fresh || db.Trips.Any(t => t.DriverId == d.Id && t.Status == TripStatus.Active))).Select(d => new { d.Id, d.FullName, d.Phone, d.Plate, d.VehicleTypeId, d.VehicleType!.Icon, d.Lat, d.Lng, d.Heading, d.SeenAt, d.Online, TripId = db.Trips.Where(t => t.DriverId == d.Id && t.Status == TripStatus.Active).Select(t => (int?)t.Id).FirstOrDefault() }).Take(3000).ToListAsync();
             var day = Clock.Today.Start();
-            var today = await See(db.Orders.AsNoTracking(), me, o => me.User.RegionIds.Contains(o.RegionId)).Where(o => (region == null || o.RegionId == region) && (o.CreatedAt >= day || o.DoneAt >= day)).GroupBy(o => o.Status).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
-            return new { now, trips, drivers, waiting = await db.Orders.CountAsync(o => o.Status == OrderStatus.Waiting && o.Service == ServiceKind.SameDay && (region == null || o.RegionId == region)), today, tickets = await db.Tickets.CountAsync(t => t.Status == TicketStatus.Open), pendingDrivers = await db.Drivers.CountAsync(d => d.Status == DriverStatus.Pending) };
+            var today = await db.Orders.AsNoTracking().Mine(me).Where(o => (region == null || o.RegionId == region) && (o.CreatedAt >= day || o.DoneAt >= day)).GroupBy(o => o.Status).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
+            return new { now, trips, drivers, waiting = await db.Orders.Mine(me).CountAsync(o => o.Status == OrderStatus.Waiting && o.Service == ServiceKind.SameDay && (region == null || o.RegionId == region)), today, tickets = await db.Tickets.Mine(me).CountAsync(t => t.Status == TicketStatus.Open), pendingDrivers = await db.Drivers.Mine(me).CountAsync(d => d.Status == DriverStatus.Pending) };
         });
         api.MapGet("/trips/{id:int}/candidates", async (int id, Ops ops) =>
         {
@@ -102,7 +102,7 @@ public static class Desk
             var need = await ops.NeedOf(t.Orders);
             return new { need, list = (await ops.Nearby(t, 30, false)).Take(30).Select(x => new { x.D.Id, x.D.FullName, x.D.Phone, x.D.Plate, x.D.Rating, km = Math.Round(x.Km, 1), x.Free, short_ = x.Free < need, busy = ops.Db.Trips.Any(b => b.DriverId == x.D.Id && b.Status == TripStatus.Active), refused = t.Offers.Any(f => f.DriverId == x.D.Id && f.Answer is Answer.Declined or Answer.Expired) }) };
         }).Allow(Crew);
-        api.MapPost("/trips/{id:int}/assign", async (int id, AssignReq r, Ops ops) => await ops.Run(await LaneOfTrip(ops, id), () => ops.Assign(id, r.DriverId))).Allow(Crew);
+        api.MapPost("/trips/{id:int}/assign", async (int id, AssignReq r, Ops ops) => { var lane = await LaneOfTrip(ops, id); await ops.Me.Driver(ops.Db, r.DriverId); await ops.Run(lane, () => ops.Assign(id, r.DriverId)); }).Allow(Crew);
         api.MapPost("/trips/{id:int}/leave", async (int id, ReasonReq r, Ops ops) => await ops.Run(await LaneOfTrip(ops, id), () => { ops.Log("Đổi tài xế", $"Chuyến #{id}: {r.Reason}"); return ops.Leave(id, r.Reason, true); })).Allow(Crew);
         api.MapPost("/trips/{id:int}/reopen", async (int id, Ops ops) => await ops.Run(await LaneOfTrip(ops, id), async () =>
         {

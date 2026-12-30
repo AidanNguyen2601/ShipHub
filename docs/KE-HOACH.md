@@ -33,4 +33,8 @@ Mời người gần nhất (cùng nửa cây số thì ưu tiên sao cao), 20 g
 | Bảng giá, mã giảm giá | có | | | | |
 | Báo cáo | có | | | có | |
 
-Chủ và quản trị làm được mọi việc. Điều phối có thể giới hạn theo khu vực.
+Chủ và quản trị làm được mọi việc. Mọi nhân viên có thể bị giới hạn theo khu vực:
+
+- Đơn, chuyến, tài xế, khiếu nại, ảnh và báo cáo chỉ gồm khu vực của mình. Chọn khu vực khác bị từ chối.
+- Khách chỉ hiện khi đã từng đặt đơn trong khu vực của mình. Ví, sao kê ví của khách không hiện.
+- Sổ tiền, nhật ký, tài khoản nhân viên, cài đặt và các danh mục dùng chung (khu vực, loại xe, bảng giá, giờ cao điểm, dịch vụ thêm, mã giảm giá, thuế) là phần toàn công ty: tài khoản bị giới hạn không mở được, dù vai trò cho phép.

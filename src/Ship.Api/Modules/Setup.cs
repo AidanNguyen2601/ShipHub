@@ -21,7 +21,7 @@ public static class Setup
             r.Id = s.Id;
             ops.Db.Entry(s).CurrentValues.SetValues(r);
             ops.Log("Sửa cài đặt", string.Join(", ", ops.Db.Entry(s).Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name)));
-        })).Allow();
+        })).Allow().WholeCompany();
         Role[] boss = [Role.Operations];
         api.MapGet("/regions", async (ShipDb db) => await db.Regions.OrderBy(r => r.Id).ToListAsync());
         api.Editable<Region>("/regions", "Khu vực", (r, _) =>
@@ -66,6 +66,6 @@ public static class Setup
         }, ["Used"], boss);
         api.MapGet("/taxes", async (ShipDb db) => await db.TaxRates.OrderByDescending(t => t.From).ToListAsync());
         api.Editable<TaxRate>("/taxes", "Tỷ lệ thuế", (t, _) => { AppError.If(t.Vat is < 0 or > 20 || t.Pit is < 0 or > 20 || t.CompanyVat is < 0 or > 20, "Tỷ lệ thuế từ 0 đến 20%."); return Task.CompletedTask; }, null, Role.Accountant);
-        api.MapGet("/audit", async (ShipDb db, string? q, int? page, int? size) => await db.Audit.Where(a => q == null || q == "" || EF.Functions.ILike(a.Detail, "%" + q + "%") || EF.Functions.ILike(a.Action, "%" + q + "%") || EF.Functions.ILike(a.User!.FullName, "%" + q + "%")).OrderByDescending(a => a.Id).Select(a => new { a.Id, a.At, User = a.User!.FullName, a.Action, a.Detail }).Paged(page ?? 1, size)).Allow(Role.Operations, Role.Accountant);
+        api.MapGet("/audit", async (ShipDb db, string? q, int? page, int? size) => await db.Audit.Where(a => q == null || q == "" || EF.Functions.ILike(a.Detail, "%" + q + "%") || EF.Functions.ILike(a.Action, "%" + q + "%") || EF.Functions.ILike(a.User!.FullName, "%" + q + "%")).OrderByDescending(a => a.Id).Select(a => new { a.Id, a.At, User = a.User!.FullName, a.Action, a.Detail }).Paged(page ?? 1, size)).Allow(Role.Operations, Role.Accountant).WholeCompany();
     }
 }

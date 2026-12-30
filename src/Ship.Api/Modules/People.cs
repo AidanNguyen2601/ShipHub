@@ -50,7 +50,8 @@ public static class Drivers
         api.MapGet("/drivers", async (ShipDb db, Me me, string? tab, string? q, int? region, int? vehicle, int? page, int? size) =>
         {
             var (text, soon, today) = (q.Cut(60), Clock.Today.AddDays(30), Clock.Today);
-            var x = db.Drivers.AsNoTracking().Where(d => (me.User.RegionIds.Count == 0 || me.User.RegionIds.Contains(d.RegionId)) && (region == null || d.RegionId == region) && (vehicle == null || d.VehicleTypeId == vehicle));
+            region = me.Region(region);
+            var x = db.Drivers.AsNoTracking().Mine(me).Where(d => (region == null || d.RegionId == region) && (vehicle == null || d.VehicleTypeId == vehicle));
             x = tab switch { "pending" => x.Where(d => d.Status == DriverStatus.Pending), "active" => x.Where(d => d.Status == DriverStatus.Active), "online" => x.Where(d => d.Online), "blocked" => x.Where(d => d.Status == DriverStatus.Suspended || d.Status == DriverStatus.Rejected || d.Status == DriverStatus.NeedMore), "expiring" => x.Where(d => d.Status == DriverStatus.Active && (d.LicenseExpiry < soon || d.InsuranceExpiry < soon || d.InspectionExpiry < soon)), _ => x };
             if (text != "") { var p = text.Where(char.IsAsciiLetterOrDigit).ToArray(); var plate = new string(p).ToUpperInvariant(); x = x.Where(d => d.Phone.Contains(text) || d.Code == text.ToUpper() || EF.Functions.ILike(d.FullName, "%" + text + "%") || plate != "" && d.Plate.Contains(plate)); }
             var from = Clock.UtcNow.AddDays(-30);
@@ -58,7 +59,7 @@ public static class Drivers
         }).Allow(Role.DriverCare, Role.Operations, Role.Dispatcher, Role.Support, Role.Accountant);
         api.MapGet("/drivers/{id:int}", async (int id, ShipDb db, Me me) =>
         {
-            var d = await db.Drivers.AsNoTracking().Include(x => x.VehicleType).Include(x => x.Region).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế");
+            var d = await db.Drivers.AsNoTracking().Mine(me).Include(x => x.VehicleType).Include(x => x.Region).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế");
             var private_ = me.Is(Role.DriverCare, Role.Operations);
             if (!private_) { d.CitizenId = d.CitizenId.Hide(); d.LicenseNo = d.LicenseNo.Hide(); if (!me.Is(Role.Accountant)) d.BankAccount = d.BankAccount.Hide(); }
             var from = Clock.UtcNow.AddDays(-30);
@@ -71,10 +72,11 @@ public static class Drivers
                 reviews = await db.Orders.Where(o => o.Trip!.DriverId == id && o.Stars != null).OrderByDescending(o => o.DoneAt).Take(20).Select(o => new { o.Id, o.Code, o.Stars, o.Review, o.DoneAt }).ToListAsync()
             };
         }).Allow(Role.DriverCare, Role.Operations, Role.Dispatcher, Role.Support, Role.Accountant);
-        api.MapGet("/drivers/{id:int}/earnings", (int id, DateOnly from, DateOnly to, ShipDb db) => Earnings(db, id, from, to)).Allow(Role.DriverCare, Role.Operations, Role.Accountant);
+        api.MapGet("/drivers/{id:int}/earnings", async (int id, DateOnly from, DateOnly to, ShipDb db, Me me) => { await me.Driver(db, id); return await Earnings(db, id, from, to); }).Allow(Role.DriverCare, Role.Operations, Role.Accountant);
         Role[] care = [Role.DriverCare, Role.Operations];
         api.MapPost("/drivers", (DriverReq r, Ops ops) => ops.Run(async () =>
         {
+            ops.Me.Need(r.RegionId);
             var password = Passwords.Generate();
             var d = await Create(ops, new(r.Phone, r.Doc.FullName, password, r.RegionId, r.VehicleTypeId, r.Doc.Plate, r.Doc.VehicleName));
             Fill(d, r.Doc);
@@ -84,7 +86,8 @@ public static class Drivers
         })).Allow(care);
         api.MapPut("/drivers/{id:int}", (int id, DriverReq r, Ops ops) => ops.Run(async () =>
         {
-            var d = await ops.Db.Drivers.FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế");
+            var d = await ops.Db.Drivers.Mine(ops.Me).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế");
+            ops.Me.Need(r.RegionId);
             AppError.If((d.VehicleTypeId != r.VehicleTypeId || d.RegionId != r.RegionId) && await ops.Db.Trips.AnyAsync(t => t.DriverId == id && t.Status == TripStatus.Active), "Tài xế đang chạy chuyến, chưa đổi loại xe hoặc khu vực được.");
             var phone = r.Phone.Phone();
             AppError.If(await ops.Db.Drivers.AnyAsync(x => x.Phone == phone && x.Id != id), "Số điện thoại này đã có tài xế khác dùng.");
@@ -95,7 +98,7 @@ public static class Drivers
         })).Allow(care);
         api.MapPost("/drivers/{id:int}/status", (int id, DriverState r, Ops ops) => ops.Run(async () =>
         {
-            var d = await ops.Db.Drivers.FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế");
+            var d = await ops.Db.Drivers.Mine(ops.Me).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế");
             var note = r.Status == DriverStatus.Active ? r.Note.Cut(500) : r.Note.Need("lý do", 500);
             if (r.Status == DriverStatus.Active)
             {
@@ -110,7 +113,7 @@ public static class Drivers
             (d.Status, d.StatusNote) = (r.Status, note);
             ops.Log("Đổi trạng thái tài xế", $"{d.FullName}: {r.Status}. {note}");
         })).Allow(care);
-        api.MapPost("/drivers/{id:int}/reset-password", (int id, Ops ops) => ops.Run(async () => { var d = await ops.Db.Drivers.FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế"); return Auth.Reset(ops, d, d.Phone, d.FullName); })).Allow(care);
+        api.MapPost("/drivers/{id:int}/reset-password", (int id, Ops ops) => ops.Run(async () => { var d = await ops.Db.Drivers.Mine(ops.Me).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế"); return Auth.Reset(ops, d, d.Phone, d.FullName); })).Allow(care);
     }
 }
 
@@ -119,23 +122,24 @@ public static class Customers
     public static void Map(RouteGroupBuilder api)
     {
         var g = api.MapGroup("/customers").Allow(Role.Support, Role.Operations, Role.Dispatcher, Role.Accountant);
-        g.MapGet("/", async (ShipDb db, string? q, CustomerKind? kind, string? tab, int? page, int? size) =>
+        g.MapGet("/", async (ShipDb db, Me me, string? q, CustomerKind? kind, string? tab, int? page, int? size) =>
         {
             var (text, from) = (q.Cut(60), Clock.UtcNow.AddDays(-30));
-            var x = db.Customers.AsNoTracking().Where(c => (kind == null || c.Kind == kind) && (text == "" || c.Phone.Contains(text) || EF.Functions.ILike(c.Name, "%" + text + "%")));
+            var x = db.Customers.AsNoTracking().Mine(me, db).Where(c => (kind == null || c.Kind == kind) && (text == "" || c.Phone.Contains(text) || EF.Functions.ILike(c.Name, "%" + text + "%")));
             if (tab == "debt") x = x.Where(c => db.Accounts.Any(a => a.Kind == AccountKind.Wallet && a.CustomerId == c.Id && a.Balance < 0));
             return await x.OrderByDescending(c => c.Id).Select(c => new { c.Id, c.Phone, c.Name, c.Kind, c.IsActive, c.CreditLimit, c.CreatedAt, HasBank = c.BankAccount != "", Wallet = db.Accounts.Where(a => a.Kind == AccountKind.Wallet && a.CustomerId == c.Id).Select(a => a.Balance).First(), Cod = db.Accounts.Where(a => a.Kind == AccountKind.Cod && a.CustomerId == c.Id).Select(a => a.Balance).First(), Orders = db.Orders.Count(o => o.CustomerId == c.Id && o.CreatedAt > from) }).Paged(page ?? 1, size);
         });
         g.MapGet("/{id:int}", async (int id, ShipDb db, Ops ops, Me me) =>
         {
-            var c = await db.Customers.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khách hàng");
+            var c = await db.Customers.AsNoTracking().Mine(me, db).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khách hàng");
             if (!me.Is(Role.Accountant, Role.Operations)) c.BankAccount = c.BankAccount.Hide();
-            return new { customer = c, money = await CustomerApi.WalletOf(ops, id, 1), stats = await db.Orders.Where(o => o.CustomerId == id).GroupBy(o => o.Status).Select(x => new { x.Key, N = x.Count(), Total = x.Sum(o => o.Fare + o.ReturnFee - o.Discount) }).ToListAsync() };
+            // Ví và thu hộ là số liệu toàn công ty của khách; người giới hạn khu vực chỉ thấy đơn trong khu vực.
+            return new { customer = c, money = me.Limited() ? null : await CustomerApi.WalletOf(ops, id, 1), stats = await db.Orders.Mine(me).Where(o => o.CustomerId == id).GroupBy(o => o.Status).Select(x => new { x.Key, N = x.Count(), Total = x.Sum(o => o.Fare + o.ReturnFee - o.Discount) }).ToListAsync() };
         });
         async Task<object> Save(int id, CustomerReq r, Ops ops) => await ops.Run(async () =>
         {
             var db = ops.Db;
-            var c = id == 0 ? new Customer { CreatedAt = Clock.UtcNow } : await db.Customers.FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khách hàng");
+            var c = id == 0 ? new Customer { CreatedAt = Clock.UtcNow } : await db.Customers.Mine(ops.Me, db).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khách hàng");
             var phone = r.Phone.Phone();
             AppError.If(await db.Customers.AnyAsync(x => x.Phone == phone && x.Id != id), "Số điện thoại này đã có khách khác dùng.");
             AppError.If(r.CreditLimit is < 0 or > 1_000_000_000, "Hạn mức nợ không hợp lệ.");
@@ -150,9 +154,10 @@ public static class Customers
         });
         g.MapPost("/", (CustomerReq r, Ops ops) => Save(0, r, ops)).Allow(Role.Support, Role.Operations, Role.Accountant);
         g.MapPut("/{id:int}", (int id, CustomerReq r, Ops ops) => Save(id, r, ops)).Allow(Role.Support, Role.Operations, Role.Accountant);
-        g.MapPost("/{id:int}/reset-password", (int id, Ops ops) => ops.Run(async () => { var c = await ops.Db.Customers.FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khách hàng"); return Auth.Reset(ops, c, c.Phone, c.Name); })).Allow(Role.Support, Role.Operations);
-        g.MapGet("/{id:int}/statement", async (int id, DateOnly from, DateOnly to, ShipDb db) =>
+        g.MapPost("/{id:int}/reset-password", (int id, Ops ops) => ops.Run(async () => { var c = await ops.Db.Customers.Mine(ops.Me, ops.Db).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khách hàng"); return Auth.Reset(ops, c, c.Phone, c.Name); })).Allow(Role.Support, Role.Operations);
+        g.MapGet("/{id:int}/statement", async (int id, DateOnly from, DateOnly to, ShipDb db, Me me) =>
         {
+            me.Whole();
             var (a, b) = (from.Start(), to.AddDays(1).Start());
             var acc = await db.Accounts.Where(x => x.Kind == AccountKind.Wallet && x.CustomerId == id).Select(x => x.Id).FirstOrDefaultAsync();
             return new
