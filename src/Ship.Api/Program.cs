@@ -58,6 +58,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             var sp = ctx.HttpContext.RequestServices;
             var (db, me, who) = (sp.GetRequiredService<ShipDb>(), sp.GetRequiredService<Me>(), ctx.Principal!);
             var (id, stamp) = (int.TryParse(who.FindFirst("uid")?.Value, out var n) ? n : 0, who.FindFirst("stamp")?.Value);
+            me.Ip = Audits.Ip(ctx.HttpContext);
             if (who.IsInRole(Auth.Customer))
             {
                 var c = await db.Customers.AsNoTracking().Where(x => x.Id == id && x.IsActive).Select(x => new { x.Stamp, x.Name }).FirstOrDefaultAsync();
@@ -113,6 +114,17 @@ api.AddEndpointFilter(async (ctx, next) =>
     if (ctx.HttpContext.RequestServices.GetRequiredService<Me>().User.MustChangePassword && !ctx.HttpContext.Request.Path.StartsWithSegments("/api/auth")) throw new AppError("Hãy đổi mật khẩu trước khi sử dụng.", 403);
     return await next(ctx);
 });
+// Thao tác của nhân viên có thay đổi dữ liệu mà chưa tự ghi nhật ký vẫn được ghi, kèm giá trị trước và sau.
+api.AddEndpointFilter(async (ctx, next) =>
+{
+    var http = ctx.HttpContext;
+    if (!HttpMethods.IsGet(http.Request.Method))
+    {
+        var (me, db) = (http.RequestServices.GetRequiredService<Me>(), http.RequestServices.GetRequiredService<ShipDb>());
+        db.Fallback = () => Audits.Default(http, me);
+    }
+    return await next(ctx);
+});
 Auth.MapStaff(api);
 Setup.Map(api);
 Desk.Map(api);
@@ -123,6 +135,7 @@ Notices.Map(api);
 Money.Map(api);
 Reports.Map(api);
 Files.Map(api);
+Audits.Map(api);
 PayHubLink.Map(app);
 app.MapHealthChecks("/health").AllowAnonymous();
 app.Map("/api/{**rest}", () => Results.NotFound(new { message = "Không tìm thấy." })).AllowAnonymous();

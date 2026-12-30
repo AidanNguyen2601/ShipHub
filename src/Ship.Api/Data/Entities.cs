@@ -63,7 +63,10 @@ public class PermGroup : Entity
     /// <summary>Nhóm hệ thống tạo theo vai trò: không xóa được.</summary>
     public Role? System { get; set; }
 }
-public class AuditLog { public long Id { get; set; } public DateTimeOffset At { get; set; } public int? UserId { get; set; } public User? User { get; set; } public string Action { get; set; } = ""; public string Detail { get; set; } = ""; }
+/// <summary>Một dòng nhật ký. Who giữ tên người làm lúc đó, kể cả khách, tài xế và lần đăng nhập sai.</summary>
+public class AuditLog { public long Id { get; set; } public DateTimeOffset At { get; set; } public int? UserId { get; set; } public User? User { get; set; } public string Who { get; set; } = ""; public string Ip { get; set; } = ""; public string Action { get; set; } = ""; public string Detail { get; set; } = ""; public List<Change> Changes { get; set; } = []; public int Edits { get; set; } }
+/// <summary>Giá trị trước và sau của một trường. Field "*" là cả dòng: thêm mới thì chỉ ghi tên, xóa thì ghi đủ giá trị cũ.</summary>
+public record Change(string Table, string Key, string Field, string? From, string? To);
 public class StoredFile { public Guid Id { get; set; } public string Owner { get; set; } = ""; public string Name { get; set; } = ""; public string ContentType { get; set; } = ""; public long Size { get; set; } public DateTimeOffset At { get; set; } }
 
 // ---------- Cài đặt, bảng giá ----------

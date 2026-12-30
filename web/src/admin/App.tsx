@@ -8,7 +8,7 @@ import { call, open, setOnExpired, token, type Role } from '../api'
 import { roles, SessionCtx, useGet, type Session } from '../ui'
 import './admin.css'
 
-const Today = lazy(() => import('./pages/Today')), Live = lazy(() => import('./pages/Live')), Orders = lazy(() => import('./pages/Orders')), NewOrder = lazy(() => import('./pages/NewOrder')), Batches = lazy(() => import('./pages/Batches')), Drivers = lazy(() => import('./pages/Drivers')), Customers = lazy(() => import('./pages/Customers')), Tickets = lazy(() => import('./pages/Tickets')), Money = lazy(() => import('./pages/Money')), Reports = lazy(() => import('./pages/Reports')), Setup = lazy(() => import('./pages/Setup'))
+const Today = lazy(() => import('./pages/Today')), Live = lazy(() => import('./pages/Live')), Orders = lazy(() => import('./pages/Orders')), NewOrder = lazy(() => import('./pages/NewOrder')), Batches = lazy(() => import('./pages/Batches')), Drivers = lazy(() => import('./pages/Drivers')), Customers = lazy(() => import('./pages/Customers')), Tickets = lazy(() => import('./pages/Tickets')), Money = lazy(() => import('./pages/Money')), Reports = lazy(() => import('./pages/Reports')), Setup = lazy(() => import('./pages/Setup')), Audit = lazy(() => import('./pages/Audit'))
 
 /** perms: cần ít nhất một trong các quyền; để trống là mọi nhân viên. */
 type Item = [path: string, name: string, perms: string[], page: ReactNode, more?: string[]]
@@ -17,11 +17,11 @@ const menu: [string, Item[]][] = [
   ['Điều hành', [['/', 'Hôm nay', [], <Today />], ['/ban-do', 'Bản đồ trực tiếp', ['dispatch.view'], <Live />], ['/don', 'Đơn hàng', ['orders.view'], <Orders />, ['/don/:id']], ['/dat-ho', 'Đặt hộ khách', ['orders.create'], <NewOrder />], ['/gom', 'Gom chuyến', ['batches.manage'], <Batches />]]],
   ['Con người', [['/tai-xe', 'Tài xế', ['drivers.view'], <Drivers />, ['/tai-xe/:id']], ['/khach', 'Khách hàng', ['customers.view'], <Customers />, ['/khach/:id']], ['/khieu-nai', 'Khiếu nại', ['tickets.view'], <Tickets />, ['/khieu-nai/:id']]]],
   ['Tiền', [['/tien', 'Đối soát', money, <Money />], ['/nap-rut', 'Nạp, rút', money, <Money />], ['/thu-ho', 'Tiền thu hộ', money, <Money />], ['/so', 'Sổ giao dịch', money, <Money />], ['/thue', 'Thuế tài xế', money, <Money />], ['/bang-ke', 'Bảng kê hóa đơn', money, <Money />]]],
-  ['Quản lý', [['/bao-cao', 'Báo cáo', ['reports.view'], <Reports />], ['/bang-gia', 'Bảng giá', ['pricing.edit'], <Setup />], ['/khuyen-mai', 'Mã giảm giá', ['vouchers.edit'], <Setup />], ['/thiet-lap', 'Thiết lập', ['settings.edit', 'regions.edit', 'notify.view', 'money.tax', 'users.manage', 'audit.view'], <Setup />]]],
+  ['Quản lý', [['/bao-cao', 'Báo cáo', ['reports.view'], <Reports />], ['/bang-gia', 'Bảng giá', ['pricing.edit'], <Setup />], ['/khuyen-mai', 'Mã giảm giá', ['vouchers.edit'], <Setup />], ['/thiet-lap', 'Thiết lập', ['settings.edit', 'regions.edit', 'notify.view', 'money.tax', 'users.manage'], <Setup />], ['/nhat-ky', 'Nhật ký thao tác', ['audit.view'], <Audit />]]],
 ]
 const home: Partial<Record<Role, string>> = { Dispatcher: '/ban-do', DriverCare: '/tai-xe', Accountant: '/nap-rut', Support: '/khieu-nai' }
 /** Số liệu toàn công ty: máy chủ chặn tài khoản giới hạn khu vực, nên menu cũng ẩn. */
-const companyWide = new Set(['/tien', '/nap-rut', '/thu-ho', '/so', '/thue', '/bang-ke'])
+const companyWide = new Set(['/tien', '/nap-rut', '/thu-ho', '/so', '/thue', '/bang-ke', '/nhat-ky'])
 
 function Login({ onIn }: { onIn: () => void }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('')

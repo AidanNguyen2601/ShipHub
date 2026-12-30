@@ -33,7 +33,7 @@ public partial class Ops(ShipDb db, Me me, IMap map)
             await tx.CommitAsync();
             return result;
         }
-        finally { _locked.Clear(); }
+        finally { _locked.Clear(); (db.Pending, db.PendingAuto) = (null, false); }
     }
     public Task Run(int region, Func<Task> action) => Run(region, async () => { await action(); return 0; });
     public Task<T> Run<T>(Func<Task<T>> action) => Run(0, action);
@@ -45,7 +45,13 @@ public partial class Ops(ShipDb db, Me me, IMap map)
         _tax ??= await db.TaxRates.AsNoTracking().ToListAsync();
         return _tax.Where(t => t.From <= on).OrderByDescending(t => t.From).FirstOrDefault() ?? new TaxRate();
     }
-    public void Log(string action, string detail) => db.Audit.Add(new AuditLog { UserId = me.Id, At = Clock.UtcNow, Action = action, Detail = detail.Cut(500) });
+    /// <summary>Mở một dòng nhật ký; mọi thay đổi lưu sau đó trong thao tác này được ghi kèm giá trị trước và sau.</summary>
+    public void Log(string action, string detail)
+    {
+        // Thao tác đã lưu một phần trước khi gọi Log: dùng luôn dòng tự tạo, giữ các thay đổi đã ghi.
+        if (db.Pending is { } auto && db.PendingAuto) { (auto.Action, auto.Detail, db.PendingAuto) = (action, detail.Cut(500), false); return; }
+        db.Audit.Add(db.Pending = new AuditLog { UserId = me.Id, Who = me.Name.Cut(100), Ip = me.Ip, At = Clock.UtcNow, Action = action, Detail = detail.Cut(500) });
+    }
     /// <summary>Mã đọc được qua điện thoại, không có ký tự dễ nhầm, không lộ số lượng đơn.</summary>
     public static string Code(int length = 7) => RandomNumberGenerator.GetString("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", length);
 }

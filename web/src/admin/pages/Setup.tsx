@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Button, Checkbox, Form, Input, Popconfirm, Select, Space, Switch, Tabs } from 'antd'
-import { active, banks, Catalog, d as day, Facts, Grid, Load, money, Num, options, Page, Panel, pct, roles, service, useGet, useList, useSend, useSession, vnd, when, type FieldDef } from '../../ui'
+import { active, banks, Catalog, d as day, Facts, Grid, Load, money, Num, options, Page, Panel, pct, roles, service, useGet, useSend, useSession, vnd, type FieldDef } from '../../ui'
 import { Veh } from '../../marks'
 import { Secret } from './Drivers'
 import { RegionPick } from './Today'
@@ -75,7 +75,6 @@ function Groups() {
 }
 import { EditForm } from '../../ui'
 const EditStaff = ({ edit, fields, onClose, onSave }: { edit: any; fields: FieldDef[]; onClose: () => void; onSave: (v: any) => Promise<unknown> }) => <EditForm open={!!edit} title={edit?.id ? 'Sửa nhân viên' : 'Thêm nhân viên'} value={edit} fields={edit?.id ? fields.slice(1) : fields} onClose={onClose} onSave={onSave} />
-function Audit() { const [text, setText] = useState(''), list = useList(`/audit?q=${encodeURIComponent(text)}`); return <Grid {...list.grid} file="Nhat ky" bar={<Input.Search placeholder="Người, việc, nội dung" allowClear onSearch={setText} style={{ width: 260 }} />} cols={[{ title: 'Lúc', dataIndex: 'at', render: when }, { title: 'Người', dataIndex: 'user' }, { title: 'Việc', dataIndex: 'action' }, { title: 'Nội dung', dataIndex: 'detail' }]} /> }
 const Areas = () => <Catalog can={useSession().allRegions} path="/regions" name="khu vực" fields={[{ name: 'code', label: 'Mã, đứng đầu mã đơn', required: true, half: true }, { name: 'name', label: 'Tên', required: true, half: true }, { name: 'lat', label: 'Vĩ độ tâm', kind: 'num', required: true, half: true }, { name: 'lng', label: 'Kinh độ tâm', kind: 'num', required: true, half: true }, { name: 'radiusKm', label: 'Bán kính nhận hàng', kind: 'num', suffix: 'km', first: 30, half: true }, { name: 'isActive', label: 'Đang phục vụ', kind: 'switch', first: true, half: true }]} cols={[{ title: 'Mã', dataIndex: 'code' }, { title: 'Khu vực', dataIndex: 'name' }, { title: 'Tâm', key: 't', render: (_, r) => <span className="num">{r.lat}, {r.lng}</span> }, { title: 'Bán kính', dataIndex: 'radiusKm', render: v => `${v} km` }, active]} />
 const Taxes = ({ can }: { can: boolean }) => <><p className="soft">Khấu trừ thay tài xế tính trên tổng cước. Thuế công ty tính trong chiết khấu đã gồm thuế. Kế toán xác nhận các tỷ lệ trước khi chạy thật.</p><Catalog path="/taxes" name="tỷ lệ" can={can} fields={[{ name: 'from', label: 'Áp dụng từ', kind: 'date', required: true }, { name: 'vat', label: 'Thuế GTGT khấu trừ', kind: 'num', suffix: '%', required: true, half: true }, { name: 'pit', label: 'Thuế TNCN khấu trừ', kind: 'num', suffix: '%', required: true, half: true }, { name: 'companyVat', label: 'Thuế GTGT trên chiết khấu của công ty', kind: 'num', suffix: '%', required: true }, { name: 'note', label: 'Căn cứ' }]} cols={[{ title: 'Từ ngày', dataIndex: 'from', render: day }, { title: 'GTGT khấu trừ', dataIndex: 'vat', render: pct, align: 'right' }, { title: 'TNCN khấu trừ', dataIndex: 'pit', render: pct, align: 'right' }, { title: 'GTGT công ty', dataIndex: 'companyVat', render: pct, align: 'right' }, { title: 'Căn cứ', dataIndex: 'note' }]} /></>
 const Push = () => { const q = useGet<any>('/push', 30_000)
@@ -88,5 +87,5 @@ export default function Setup() {
   if (at === '/khuyen-mai') return <Vouchers />
   const tab = (on: boolean, key: string, label: string, children: ReactNode) => on ? [{ key, label, children }] : []
   return <Page title="Thiết lập"><Tabs destroyOnHidden items={[{ key: 'r', label: 'Quy tắc', children: <Rules /> }, ...tab(s.can('regions.edit'), 'a', 'Khu vực', <Areas />), ...tab(s.can('notify.view'), 'n', 'Thông báo', <Push />), { key: 't', label: 'Thuế', children: <Taxes can={s.can('money.tax') && s.allRegions} /> },
-    ...tab(s.can('users.manage') && s.allRegions, 'u', 'Nhân viên', <Staff />), ...tab(s.can('users.manage') && s.allRegions, 'g', 'Nhóm quyền', <Groups />), ...tab(s.can('audit.view') && s.allRegions, 'l', 'Nhật ký', <Audit />)]} /></Page>
+    ...tab(s.can('users.manage') && s.allRegions, 'u', 'Nhân viên', <Staff />), ...tab(s.can('users.manage') && s.allRegions, 'g', 'Nhóm quyền', <Groups />)]} /></Page>
 }

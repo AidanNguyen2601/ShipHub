@@ -22,3 +22,4 @@
 
 /* Bảng chọn quyền theo tính năng */
 .perms { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 16px; } .perms fieldset { border: 1px solid var(--line); padding: 6px 12px 8px; margin: 0; min-width: 0; } .perms legend { padding: 0 4px; font-weight: 600; } .perms .ant-checkbox-wrapper { display: flex; margin: 3px 0; }
+.audit-diff td { vertical-align: top; } .audit-diff td.was, .audit-diff td.now { max-width: 360px; word-break: break-word; } .audit-diff td.was { background: #FBEDE7; } .audit-diff td.now { background: #E6F2EA; } .audit-diff caption { caption-side: bottom; text-align: left; padding-top: 6px; }

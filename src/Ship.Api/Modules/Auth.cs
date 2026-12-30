@@ -34,17 +34,27 @@ public static class Auth
         var phone = name.Phone();
         return kind == "driver" ? await db.Drivers.FirstOrDefaultAsync(x => x.Phone == phone) : await db.Customers.FirstOrDefaultAsync(x => x.Phone == phone);
     }
-    private static async Task<object> SignIn(LoginReq r, ShipDb db, IConfiguration cfg)
+    private static async Task<object> SignIn(LoginReq r, ShipDb db, IConfiguration cfg, HttpContext http)
     {
+        var kind = r.As is null or "staff" ? "staff" : r.As;
         var l = await Find(db, r.As, r.UserName);
-        if (l is { LockedUntil: { } until } && until > DateTimeOffset.UtcNow) throw new AppError("Tài khoản tạm khóa do nhập sai nhiều lần. Thử lại sau 15 phút.", 429);
+        var typed = r.UserName.Cut(100);
+        if (l is { LockedUntil: { } until } && until > DateTimeOffset.UtcNow)
+        {
+            Audits.Login(db, http, Audits.WhileLocked, l, typed, kind);
+            await db.SaveChangesAsync();
+            throw new AppError("Tài khoản tạm khóa do nhập sai nhiều lần. Thử lại sau 15 phút.", 429);
+        }
         if (l is null || !l.IsActive || !Passwords.Check(l, r.Password ?? ""))
         {
-            if (l is not null && ++l.FailedLogins >= 5) (l.LockedUntil, l.FailedLogins) = (DateTimeOffset.UtcNow.AddMinutes(15), 0);
+            var why = l is null ? "Không có tài khoản này" : !l.IsActive && Passwords.Check(l, r.Password ?? "") ? "Tài khoản đã bị khóa" : "Sai mật khẩu";
+            if (l is not null && ++l.FailedLogins >= 5) { (l.LockedUntil, l.FailedLogins) = (DateTimeOffset.UtcNow.AddMinutes(15), 0); why += ", tạm khóa 15 phút"; }
+            Audits.Login(db, http, Audits.Failed, l, typed, kind, why);
             await db.SaveChangesAsync();
             throw new AppError(l is { IsActive: false } && Passwords.Check(l, r.Password ?? "") ? "Tài khoản đang bị khóa. Hãy liên hệ tổng đài." : r.As is null or "staff" ? "Sai tên đăng nhập hoặc mật khẩu." : "Sai số điện thoại hoặc mật khẩu.", 401);
         }
         (l.FailedLogins, l.LockedUntil) = (0, null);
+        Audits.Login(db, http, Audits.SignedIn, l, typed, kind);
         await db.SaveChangesAsync();
         return new { token = Token(cfg, l), kind = l is User ? "staff" : l is Data.Driver ? "driver" : "customer", mustChange = l is User { MustChangePassword: true } };
     }
@@ -60,7 +70,7 @@ public static class Auth
 
     public static void MapPublic(RouteGroupBuilder g)
     {
-        g.MapPost("/login", (LoginReq r, ShipDb db, IConfiguration cfg) => SignIn(r, db, cfg)).RequireRateLimiting("login");
+        g.MapPost("/login", (LoginReq r, ShipDb db, IConfiguration cfg, HttpContext http) => SignIn(r, db, cfg, http)).RequireRateLimiting("login");
         g.MapPost("/signup", async (SignUpReq r, Ops ops, IConfiguration cfg) => await ops.Run(async () =>
         {
             var c = new Customer { Phone = r.Phone.Phone(), Name = r.Name.Need("họ tên hoặc tên shop", 100), Kind = r.Kind == CustomerKind.Company ? CustomerKind.Shop : r.Kind, CreatedAt = Clock.UtcNow };
