@@ -1,4 +1,5 @@
 export type Role = 'Admin' | 'Owner' | 'Operations' | 'Dispatcher' | 'DriverCare' | 'Accountant' | 'Support'
+import { t as say, tr } from './i18n'
 
 const read = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
 const write = (k: string, v: string | null) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v) } catch { /* trình duyệt chặn lưu trữ */ } }
@@ -17,11 +18,11 @@ async function raw(method: string, path: string, body?: unknown, open = false) {
   if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json'
   let res: Response
   try { res = await fetch((open ? '/api/public' : side === 'customer' ? '/api/me' : '/api') + path, { method, headers, body: body === undefined ? undefined : isForm ? body : JSON.stringify(body) }) }
-  catch { throw new Error('Không kết nối được máy chủ.') }
+  catch { throw new Error(say('Không kết nối được máy chủ.')) }
   if (!res.ok) {
     if (res.status === 401 && t) onExpired()
     const msg = await res.json().then(j => j.message).catch(() => null)
-    throw new Error(msg ?? (res.status === 403 ? 'Bạn không có quyền xem nội dung này.' : res.status === 401 ? 'Phiên đăng nhập đã hết hạn.' : 'Có lỗi xảy ra, vui lòng thử lại.'))
+    throw new Error(msg ? tr(msg) : say(res.status === 403 ? 'Bạn không có quyền xem nội dung này.' : res.status === 401 ? 'Phiên đăng nhập đã hết hạn.' : 'Có lỗi xảy ra, vui lòng thử lại.'))
   }
   return res
 }
