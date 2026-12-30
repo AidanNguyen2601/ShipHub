@@ -52,6 +52,7 @@ public class Me
     public int? CustomerId { get; set; }
     public int? DriverId { get; set; }
     public string Shown { get; set; } = "";
+    public string Ip { get; set; } = "";
     public int? Id => User.Id == 0 ? null : User.Id;
     public string Name => User.Id != 0 ? User.FullName : Shown != "" ? Shown : "Hệ thống";
     public By By => User.Id != 0 ? By.Staff : DriverId is not null ? By.Driver : CustomerId is not null ? By.Customer : By.System;

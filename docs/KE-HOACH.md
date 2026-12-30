@@ -48,4 +48,25 @@ Mọi nhân viên có thể bị giới hạn theo khu vực:
 
 - Đơn, chuyến, tài xế, khiếu nại, ảnh và báo cáo chỉ gồm khu vực của mình. Chọn khu vực khác bị từ chối.
 - Khách chỉ hiện khi đã từng đặt đơn trong khu vực của mình. Ví, sao kê ví của khách không hiện.
-- Sổ tiền, nhật ký, tài khoản nhân viên, cài đặt và các danh mục dùng chung (khu vực, loại xe, bảng giá, giờ cao điểm, dịch vụ thêm, mã giảm giá, thuế) là phần toàn công ty: tài khoản bị giới hạn không mở được, dù vai trò cho phép.
+- Sổ tiền, nhật ký thao tác, tài khoản nhân viên, cài đặt và các danh mục dùng chung (khu vực, loại xe, bảng giá, giờ cao điểm, dịch vụ thêm, mã giảm giá, thuế) là phần toàn công ty: tài khoản bị giới hạn không mở được, dù vai trò cho phép.
+
+## Nhật ký thao tác
+
+Mục Quản lý, Nhật ký thao tác. Cần quyền "Xem nhật ký thao tác" và xem được toàn công ty.
+
+Những gì được ghi:
+
+- **Đăng nhập:** mọi lần đăng nhập vào trang quản trị, ứng dụng tài xế và ứng dụng khách, kể cả lần sai. Lần sai ghi lý do (không có tài khoản, sai mật khẩu, tài khoản đã khóa) và khi nào bị tạm khóa 15 phút.
+- **Thao tác của nhân viên:** mọi thao tác làm thay đổi dữ liệu. Thao tác nào chưa đặt tên riêng thì vẫn được ghi, với tên là đường dẫn API.
+- **Giá trị trước và sau:** ghi cho từng trường thay đổi. Dòng thêm mới chỉ ghi tên hoặc mã. Dòng bị xóa ghi đủ giá trị cũ, vì sau khi xóa không còn ở đâu khác.
+- **Người và nơi làm:** mỗi dòng giữ tên người làm tại thời điểm đó, nên đổi tên tài khoản sau này không làm sai nhật ký. Mỗi dòng cũng ghi địa chỉ IP.
+
+Giới hạn:
+
+- **Mật khẩu, mã API, mã phiên:** chỉ ghi là đã đổi, không ghi giá trị.
+- **Số tài khoản ngân hàng:** chỉ giữ 4 số cuối.
+- **Số thay đổi:** mỗi thao tác giữ tối đa 300 thay đổi.
+- **Không ghi:** vị trí GPS, thông báo, thiết bị nhận tin và việc gửi webhook, vì các dữ liệu này sinh liên tục.
+- **Thao tác của khách và tài xế trên ứng dụng:** không vào nhật ký này. Chúng đã nằm trong diễn biến đơn và sổ giao dịch.
+
+Lọc được theo khoảng ngày, người làm, tên việc và loại dòng (thao tác, có đổi dữ liệu, đăng nhập). Ô tìm kiếm tìm trong nội dung, tên người và địa chỉ IP. Kết quả xuất được ra Excel.

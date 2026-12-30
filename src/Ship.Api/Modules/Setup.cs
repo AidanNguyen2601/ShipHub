@@ -65,6 +65,5 @@ public static class Setup
         }, ["Used"]);
         api.MapGet("/taxes", async (ShipDb db) => await db.TaxRates.OrderByDescending(t => t.From).ToListAsync());
         api.Editable<TaxRate>("/taxes", "Tỷ lệ thuế", "money.tax", (t, _) => { AppError.If(t.Vat is < 0 or > 20 || t.Pit is < 0 or > 20 || t.CompanyVat is < 0 or > 20, "Tỷ lệ thuế từ 0 đến 20%."); return Task.CompletedTask; });
-        api.MapGet("/audit", async (ShipDb db, string? q, int? page, int? size) => await db.Audit.Where(a => q == null || q == "" || EF.Functions.ILike(a.Detail, "%" + q + "%") || EF.Functions.ILike(a.Action, "%" + q + "%") || EF.Functions.ILike(a.User!.FullName, "%" + q + "%")).OrderByDescending(a => a.Id).Select(a => new { a.Id, a.At, User = a.User!.FullName, a.Action, a.Detail }).Paged(page ?? 1, size)).Need("audit.view").WholeCompany();
     }
 }

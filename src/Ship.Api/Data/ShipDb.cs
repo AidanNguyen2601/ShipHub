@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace Ship.Api.Data;
 
-public class ShipDb(DbContextOptions<ShipDb> options) : DbContext(options)
+public partial class ShipDb(DbContextOptions<ShipDb> options) : DbContext(options)
 {
     public DbSet<User> Users => Set<User>();
     public DbSet<AuditLog> Audit => Set<AuditLog>();
@@ -58,7 +58,14 @@ public class ShipDb(DbContextOptions<ShipDb> options) : DbContext(options)
         b.Entity<User>().HasIndex(x => x.UserName).IsUnique();
         b.Entity<PermGroup>().HasIndex(x => x.Name).IsUnique();
         b.Entity<PermGroup>().HasIndex(x => x.System).IsUnique();
-        b.Entity<AuditLog>().HasIndex(x => x.At);
+        b.Entity<AuditLog>(e =>
+        {
+            e.HasIndex(x => x.At);
+            e.Property(x => x.Who).HasMaxLength(100);
+            e.Property(x => x.Ip).HasMaxLength(64);
+            e.Property(x => x.Changes).HasColumnType("jsonb").HasDefaultValueSql("'[]'").HasConversion(v => JsonSerializer.Serialize(v, JsonSerializerOptions.Web), v => JsonSerializer.Deserialize<List<Change>>(v, JsonSerializerOptions.Web)!,
+                new ValueComparer<List<Change>>((x, y) => x!.SequenceEqual(y!), v => v.Count, v => v.ToList()));
+        });
         b.Entity<StoredFile>().HasIndex(x => x.Owner);
         b.Entity<TaxRate>().HasIndex(x => x.From).IsUnique();
         b.Entity<Region>().HasIndex(x => x.Code).IsUnique();

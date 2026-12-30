@@ -474,6 +474,52 @@ public class ShipTests(App app) : IClassFixture<App>
     }
 
     [Fact]
+    public async Task Audit_log_keeps_logins_and_before_after_values()
+    {
+        var admin = await app.As("admin");
+        async Task<JsonElement> Last(string query) => (await admin.Get("/audit?" + query)).GetProperty("items").EnumerateArray().First();
+        async Task<List<JsonElement>> Changes(JsonElement row) => (await admin.Get($"/audit/{row.GetProperty("id").GetInt64()}")).GetProperty("changes").EnumerateArray().ToList();
+
+        // Đăng nhập sai vẫn ghi, kể cả tên không tồn tại.
+        var open = app.CreateClient();
+        await open.PostAsJsonAsync("/api/public/login", new { userName = "admin", password = "sai-mat-khau" });
+        await open.PostAsJsonAsync("/api/public/login", new { userName = "khongcoai", password = "x" });
+        var wrong = await Last("kind=login&action=" + Uri.EscapeDataString("Đăng nhập sai") + "&q=khongcoai");
+        Assert.Equal("khongcoai", wrong.Str("user"));
+        Assert.Contains("Không có tài khoản", wrong.Str("detail"));
+        var adminId = (await admin.Get("/auth/me")).GetProperty("user").Id();
+        Assert.Contains("Sai mật khẩu", (await Last("action=" + Uri.EscapeDataString("Đăng nhập sai") + $"&user={adminId}")).Str("detail"));
+        Assert.Equal(JsonValueKind.String, wrong.GetProperty("ip").ValueKind);
+
+        // Sửa: ghi giá trị trước và sau của đúng trường đã đổi.
+        var id = (await admin.Post("/groups", new { name = "Nhóm thử nhật ký", perms = new[] { "reports.view" } })).Id();
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/groups/{id}", new { name = "Nhóm thử nhật ký", note = "", perms = new[] { "reports.view", "tickets.view" } })).StatusCode);
+        var edit = (await Changes(await Last("action=" + Uri.EscapeDataString("Sửa nhóm quyền")))).Single(c => c.Str("field") == "Perms");
+        Assert.Equal(("PermGroup", id.ToString()), (edit.Str("table"), edit.Str("key")));
+        Assert.Equal("[\"reports.view\"]", edit.Str("from"));
+        Assert.Contains("tickets.view", edit.Str("to"));
+        // Thêm mới ghi tên và mã vừa tạo.
+        Assert.Contains(await Changes(await Last("action=" + Uri.EscapeDataString("Thêm nhóm quyền"))), c => c.Str("field") == "*" && c.Str("key") == id.ToString() && c.Str("to") == "Nhóm thử nhật ký");
+        // Xóa giữ lại đủ giá trị cũ.
+        Assert.True((await admin.DeleteAsync($"/api/groups/{id}")).IsSuccessStatusCode);
+        var gone = await Changes(await Last("action=" + Uri.EscapeDataString("Xóa nhóm quyền")));
+        Assert.Contains(gone, c => c.Str("field") == "Perms" && c.Str("from").Contains("tickets.view"));
+
+        // Thao tác không tự ghi vẫn có dòng nhật ký; mật khẩu chỉ ghi là đã đổi.
+        await app.Do(0, async (_, db) => { Seed.AddUser(db, "nkdoi", "Người đổi mật khẩu", Role.Support, App.Password); await db.SaveChangesAsync(); });
+        await (await app.As("nkdoi")).Post("/auth/change-password", new { current = App.Password, @new = "Moi@123456789" });
+        var pass = await Last("action=" + Uri.EscapeDataString("Đổi mật khẩu"));
+        Assert.Equal("Người đổi mật khẩu", pass.Str("user"));
+        var hash = (await Changes(pass)).Single(c => c.Str("field") == "PasswordHash");
+        Assert.Equal(JsonValueKind.Null, hash.GetProperty("from").ValueKind);
+        Assert.Equal("(đã đổi)", hash.Str("to"));
+        // Lọc theo người và theo ngày.
+        Assert.All((await admin.Get($"/audit?user={pass.GetProperty("userId").GetInt32()}")).GetProperty("items").EnumerateArray(), r => Assert.Equal("Người đổi mật khẩu", r.Str("user")));
+        Assert.Equal(0, (await admin.Get("/audit?from=2099-01-01")).GetProperty("total").GetInt32());
+        Assert.Contains("Đổi mật khẩu", (await admin.Get("/audit/actions")).EnumerateArray().Select(x => x.GetString()));
+    }
+
+    [Fact]
     public async Task Shop_api_key_places_orders_and_webhooks_stay_public()
     {
         var c = await Customer(500_000);
