@@ -87,6 +87,10 @@ Cách làm:
 
 Phạm vi hiện tại:
 
-- **Đã dịch đủ:** khung trang (menu, đăng nhập, đổi mật khẩu, tìm kiếm), trang Hôm nay, trang Nhật ký thao tác, và mọi chữ đi qua thành phần dùng chung.
-- **Còn lại:** chữ viết thẳng trong các trang Đơn hàng, Bản đồ, Gom chuyến, Tài xế, Khách hàng, Khiếu nại, Tiền, Báo cáo, Thiết lập. Phần này vẫn hiện tiếng Việt.
-- **Nhật ký thao tác:** nội dung chi tiết và tên trường trong bảng Trước/Sau giữ nguyên như máy chủ đã ghi.
+- **Đã dịch:** toàn bộ chữ của trang quản trị, gồm cả phần dùng chung với trang khách (ô đặt đơn, chi tiết đơn, bản đồ).
+- **Giữ nguyên tiếng Việt:**
+  - dữ liệu thật như tên người, địa chỉ, tên loại xe trong danh mục;
+  - diễn biến đơn do máy chủ ghi;
+  - nội dung và tên trường trong nhật ký thao tác.
+- **Thêm chữ mới vào trang:** bọc câu bằng `t()`, thêm bản dịch vào `en.ts`, rồi mở trang ở chế độ tiếng Anh và gõ `shipMissing()` để soát.
+- **Ghi chú tự do gửi về máy chủ** (như ghi chú tăng giá, ghi chú kỳ thuế) được lưu theo ngôn ngữ người dùng đang chọn.

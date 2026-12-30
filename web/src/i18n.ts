@@ -35,6 +35,7 @@ export const ready: Promise<void> = lang === 'vi' ? Promise.resolve() : import('
   })
 })
 
+const VI = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i
 const missing = new Set<string>()
 const fill = (s: string, args?: Record<string, unknown>) => args ? s.replace(/\{(\w+)\}/g, (m, k) => k in args ? String(args[k]) : m) : s
 
@@ -50,7 +51,8 @@ export function t(vi: string, args?: Record<string, unknown>): string {
 export function tr(vi: string): string {
   if (lang === 'vi' || !vi) return vi
   if (dict[vi] !== undefined) return dict[vi]
-  if (done.has(vi) || !/[^\d\s.,:%#/-]/.test(vi)) return vi
+  // Câu không có dấu tiếng Việt là bản dịch đã ghép xong hoặc mã, số: giữ nguyên.
+  if (done.has(vi) || !VI.test(vi)) return vi
   for (const p of patterns) {
     const m = p.re.exec(vi)
     if (m) return fill(p.to, Object.fromEntries(p.names.map((n, i) => [n, tr(m[i + 1])])))
