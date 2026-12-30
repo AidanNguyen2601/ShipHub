@@ -8,7 +8,7 @@ namespace Ship.Api.Modules;
 public static class Crud
 {
     /// <summary>Thêm và sửa một danh mục: POST để thêm, PUT /{id} để sửa. Chỉ chép cột của bảng; cột ẩn khỏi JSON và cột trong keep giữ nguyên.</summary>
-    public static void Editable<T>(this RouteGroupBuilder g, string path, string label, Func<T, Ops, Task>? check = null, string[]? keep = null, params Role[] roles) where T : Entity, new()
+    public static void Editable<T>(this RouteGroupBuilder g, string path, string label, string perm, Func<T, Ops, Task>? check = null, string[]? keep = null) where T : Entity, new()
     {
         async Task<object> Save(int id, T dto, Ops ops) => await ops.Run(async () =>
         {
@@ -28,14 +28,14 @@ public static class Crud
             return new { e.Id };
         });
         // Danh mục cấu hình dùng chung cho mọi khu vực: người bị giới hạn khu vực không sửa được.
-        g.MapPost(path, (T dto, Ops ops) => Save(0, dto, ops)).Allow(roles).WholeCompany();
-        g.MapPut(path + "/{id:int}", (int id, T dto, Ops ops) => Save(id, dto, ops)).Allow(roles).WholeCompany();
+        g.MapPost(path, (T dto, Ops ops) => Save(0, dto, ops)).Need(perm).WholeCompany();
+        g.MapPut(path + "/{id:int}", (int id, T dto, Ops ops) => Save(id, dto, ops)).Need(perm).WholeCompany();
     }
-    public static void Remove<T>(this RouteGroupBuilder g, string path, string label, params Role[] roles) where T : Entity =>
+    public static void Remove<T>(this RouteGroupBuilder g, string path, string label, string perm) where T : Entity =>
         g.MapDelete(path + "/{id:int}", (int id, Ops ops) => ops.Run(async () =>
         {
             var e = await ops.Db.Set<T>().FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound(label);
             ops.Db.Remove(e);
             ops.Log("Xóa " + label.ToLower(), $"{typeof(T).GetProperty("Name")?.GetValue(e) ?? id}");
-        })).Allow(roles).WholeCompany();
+        })).Need(perm).WholeCompany();
 }

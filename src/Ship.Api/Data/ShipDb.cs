@@ -9,6 +9,7 @@ public class ShipDb(DbContextOptions<ShipDb> options) : DbContext(options)
 {
     public DbSet<User> Users => Set<User>();
     public DbSet<AuditLog> Audit => Set<AuditLog>();
+    public DbSet<PermGroup> PermGroups => Set<PermGroup>();
     public DbSet<StoredFile> Files => Set<StoredFile>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<TaxRate> TaxRates => Set<TaxRate>();
@@ -55,6 +56,8 @@ public class ShipDb(DbContextOptions<ShipDb> options) : DbContext(options)
         Text<Order>("Line"); Text<Trip>("Line"); Text<Hook>("Body");
 
         b.Entity<User>().HasIndex(x => x.UserName).IsUnique();
+        b.Entity<PermGroup>().HasIndex(x => x.Name).IsUnique();
+        b.Entity<PermGroup>().HasIndex(x => x.System).IsUnique();
         b.Entity<AuditLog>().HasIndex(x => x.At);
         b.Entity<StoredFile>().HasIndex(x => x.Owner);
         b.Entity<TaxRate>().HasIndex(x => x.From).IsUnique();

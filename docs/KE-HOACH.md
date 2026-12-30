@@ -23,6 +23,16 @@ Mời người gần nhất (cùng nửa cây số thì ưu tiên sao cao), 20 g
 - Cầu đường, phí chờ: khách duyệt mới tính, tài xế nhận trọn.
 
 ## Phân quyền
+Quyền chia theo tính năng và việc làm, 39 quyền, danh sách đầy đủ ở `src/Ship.Api/Core/Perms.cs`. Quản lý tại Thiết lập, tab Nhân viên và Nhóm quyền.
+
+- **Nhóm quyền**: tạo, sửa, xóa trên giao diện. Có sẵn 6 nhóm hệ thống theo chức danh, quyền mặc định như bảng dưới. Nhóm hệ thống sửa được quyền nhưng không xóa được. Nhóm "Chủ" luôn có mọi quyền, kể cả quyền thêm sau này.
+- **Người dùng**: thuộc một hoặc nhiều nhóm, thêm quyền cấp riêng và quyền thu hồi riêng. Quyền thực có = các nhóm + cấp riêng - thu hồi riêng. Quản trị luôn có mọi quyền.
+- Đổi quyền có hiệu lực ngay ở thao tác kế tiếp, không cần đăng nhập lại.
+- **Chống tự nâng quyền**: người không phải Quản trị chỉ cấp được quyền mình đang có, chỉ sửa được người và nhóm có quyền không vượt quá mình, và không tự đổi quyền của mình.
+- Chức danh chỉ còn quyết định trang mở đầu và nhóm mặc định khi tạo tài khoản.
+
+Quyền mặc định của các nhóm hệ thống:
+
 | | Vận hành | Điều phối | Tài xế (quản lý) | Kế toán | Chăm sóc khách |
 |---|---|---|---|---|---|
 | Bản đồ, gán, gom chuyến | có | có | | | xem |
@@ -32,8 +42,9 @@ Mời người gần nhất (cùng nửa cây số thì ưu tiên sao cao), 20 g
 | Hoàn tiền | có | | | | trong hạn mức |
 | Bảng giá, mã giảm giá | có | | | | |
 | Báo cáo | có | | | có | |
+| Sửa quy tắc vận hành, quản lý tài khoản | | | | | |
 
-Chủ và quản trị làm được mọi việc. Mọi nhân viên có thể bị giới hạn theo khu vực:
+Mọi nhân viên có thể bị giới hạn theo khu vực:
 
 - Đơn, chuyến, tài xế, khiếu nại, ảnh và báo cáo chỉ gồm khu vực của mình. Chọn khu vực khác bị từ chối.
 - Khách chỉ hiện khi đã từng đặt đơn trong khu vực của mình. Ví, sao kê ví của khách không hiện.

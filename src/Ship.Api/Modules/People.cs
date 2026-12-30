@@ -56,12 +56,13 @@ public static class Drivers
             if (text != "") { var p = text.Where(char.IsAsciiLetterOrDigit).ToArray(); var plate = new string(p).ToUpperInvariant(); x = x.Where(d => d.Phone.Contains(text) || d.Code == text.ToUpper() || EF.Functions.ILike(d.FullName, "%" + text + "%") || plate != "" && d.Plate.Contains(plate)); }
             var from = Clock.UtcNow.AddDays(-30);
             return await x.OrderByDescending(d => d.Id).Select(d => new { d.Id, d.Code, d.FullName, d.Phone, d.Plate, d.VehicleName, Vehicle = d.VehicleType!.Name, d.VehicleType.Icon, Region = d.Region!.Name, d.Status, d.Online, d.SeenAt, d.CreatedAt, d.LicenseExpiry, d.InsuranceExpiry, d.InspectionExpiry, Rating = d.RatingCount == 0 ? 5 : Math.Round((double)d.RatingSum / (d.RatingCount == 0 ? 1 : d.RatingCount), 2), d.RatingCount, Balance = db.Accounts.Where(a => a.Kind == AccountKind.Driver && a.DriverId == d.Id).Select(a => a.Balance).First(), Done = db.Orders.Count(o => o.Trip!.DriverId == d.Id && o.Status == OrderStatus.Completed && o.DoneAt > from) }).Paged(page ?? 1, size);
-        }).Allow(Role.DriverCare, Role.Operations, Role.Dispatcher, Role.Support, Role.Accountant);
+        }).Need("drivers.view");
         api.MapGet("/drivers/{id:int}", async (int id, ShipDb db, Me me) =>
         {
             var d = await db.Drivers.AsNoTracking().Mine(me).Include(x => x.VehicleType).Include(x => x.Region).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế");
-            var private_ = me.Is(Role.DriverCare, Role.Operations);
-            if (!private_) { d.CitizenId = d.CitizenId.Hide(); d.LicenseNo = d.LicenseNo.Hide(); if (!me.Is(Role.Accountant)) d.BankAccount = d.BankAccount.Hide(); }
+            var private_ = me.Can("drivers.private");
+            if (!private_) { d.CitizenId = d.CitizenId.Hide(); d.LicenseNo = d.LicenseNo.Hide(); }
+            if (!me.Can("drivers.bank")) d.BankAccount = d.BankAccount.Hide();
             var from = Clock.UtcNow.AddDays(-30);
             var a = await db.Accounts.AsNoTracking().FirstAsync(x => x.Kind == AccountKind.Driver && x.DriverId == id);
             return new
@@ -71,9 +72,8 @@ public static class Drivers
                 offers = await db.Offers.Where(o => o.DriverId == id && o.SentAt > from && o.Answer != null).GroupBy(o => o.Answer).Select(g => new { g.Key, N = g.Count() }).ToListAsync(),
                 reviews = await db.Orders.Where(o => o.Trip!.DriverId == id && o.Stars != null).OrderByDescending(o => o.DoneAt).Take(20).Select(o => new { o.Id, o.Code, o.Stars, o.Review, o.DoneAt }).ToListAsync()
             };
-        }).Allow(Role.DriverCare, Role.Operations, Role.Dispatcher, Role.Support, Role.Accountant);
-        api.MapGet("/drivers/{id:int}/earnings", async (int id, DateOnly from, DateOnly to, ShipDb db, Me me) => { await me.Driver(db, id); return await Earnings(db, id, from, to); }).Allow(Role.DriverCare, Role.Operations, Role.Accountant);
-        Role[] care = [Role.DriverCare, Role.Operations];
+        }).Need("drivers.view");
+        api.MapGet("/drivers/{id:int}/earnings", async (int id, DateOnly from, DateOnly to, ShipDb db, Me me) => { await me.Driver(db, id); return await Earnings(db, id, from, to); }).Need("drivers.earnings");
         api.MapPost("/drivers", (DriverReq r, Ops ops) => ops.Run(async () =>
         {
             ops.Me.Need(r.RegionId);
@@ -83,7 +83,7 @@ public static class Drivers
             (d.BankBin, d.BankAccount, d.BankHolder) = (r.Doc.BankBin.Bin(), r.Doc.BankAccount.Cut(30), r.Doc.BankHolder.Cut(100).ToUpperInvariant());
             ops.Log("Thêm tài xế", $"{d.FullName} {d.Phone}");
             return new { d.Id, d.FullName, userName = d.Phone, password };
-        })).Allow(care);
+        })).Need("drivers.edit");
         api.MapPut("/drivers/{id:int}", (int id, DriverReq r, Ops ops) => ops.Run(async () =>
         {
             var d = await ops.Db.Drivers.Mine(ops.Me).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế");
@@ -95,7 +95,7 @@ public static class Drivers
             (d.Phone, d.RegionId, d.VehicleTypeId) = (phone, r.RegionId, r.VehicleTypeId);
             (d.BankBin, d.BankAccount, d.BankHolder) = (r.Doc.BankBin.Bin(), r.Doc.BankAccount.Cut(30), r.Doc.BankHolder.Cut(100).ToUpperInvariant());
             ops.Log("Sửa hồ sơ tài xế", $"{d.FullName} {d.Phone}");
-        })).Allow(care);
+        })).Need("drivers.edit");
         api.MapPost("/drivers/{id:int}/status", (int id, DriverState r, Ops ops) => ops.Run(async () =>
         {
             var d = await ops.Db.Drivers.Mine(ops.Me).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế");
@@ -112,8 +112,8 @@ public static class Drivers
             if (d.Status != r.Status) ops.TellDriver(d.Id, NoticeKind.Account, r.Status switch { DriverStatus.Active => "Hồ sơ đã được duyệt", DriverStatus.NeedMore => "Hồ sơ cần bổ sung", DriverStatus.Rejected => "Hồ sơ chưa được duyệt", DriverStatus.Suspended => "Tài khoản tạm khóa", _ => "Hồ sơ đang được xem lại" }, r.Status == DriverStatus.Active ? "Bật nhận đơn trong app để bắt đầu chạy." : note);
             (d.Status, d.StatusNote) = (r.Status, note);
             ops.Log("Đổi trạng thái tài xế", $"{d.FullName}: {r.Status}. {note}");
-        })).Allow(care);
-        api.MapPost("/drivers/{id:int}/reset-password", (int id, Ops ops) => ops.Run(async () => { var d = await ops.Db.Drivers.Mine(ops.Me).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế"); return Auth.Reset(ops, d, d.Phone, d.FullName); })).Allow(care);
+        })).Need("drivers.approve");
+        api.MapPost("/drivers/{id:int}/reset-password", (int id, Ops ops) => ops.Run(async () => { var d = await ops.Db.Drivers.Mine(ops.Me).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Tài xế"); return Auth.Reset(ops, d, d.Phone, d.FullName); })).Need("drivers.edit");
     }
 }
 
@@ -121,7 +121,7 @@ public static class Customers
 {
     public static void Map(RouteGroupBuilder api)
     {
-        var g = api.MapGroup("/customers").Allow(Role.Support, Role.Operations, Role.Dispatcher, Role.Accountant);
+        var g = api.MapGroup("/customers").Need("customers.view");
         g.MapGet("/", async (ShipDb db, Me me, string? q, CustomerKind? kind, string? tab, int? page, int? size) =>
         {
             var (text, from) = (q.Cut(60), Clock.UtcNow.AddDays(-30));
@@ -132,7 +132,7 @@ public static class Customers
         g.MapGet("/{id:int}", async (int id, ShipDb db, Ops ops, Me me) =>
         {
             var c = await db.Customers.AsNoTracking().Mine(me, db).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khách hàng");
-            if (!me.Is(Role.Accountant, Role.Operations)) c.BankAccount = c.BankAccount.Hide();
+            if (!me.Can("customers.bank")) c.BankAccount = c.BankAccount.Hide();
             // Ví và thu hộ là số liệu toàn công ty của khách; người giới hạn khu vực chỉ thấy đơn trong khu vực.
             return new { customer = c, money = me.Limited() ? null : await CustomerApi.WalletOf(ops, id, 1), stats = await db.Orders.Mine(me).Where(o => o.CustomerId == id).GroupBy(o => o.Status).Select(x => new { x.Key, N = x.Count(), Total = x.Sum(o => o.Fare + o.ReturnFee - o.Discount) }).ToListAsync() };
         });
@@ -143,18 +143,18 @@ public static class Customers
             var phone = r.Phone.Phone();
             AppError.If(await db.Customers.AnyAsync(x => x.Phone == phone && x.Id != id), "Số điện thoại này đã có khách khác dùng.");
             AppError.If(r.CreditLimit is < 0 or > 1_000_000_000, "Hạn mức nợ không hợp lệ.");
-            AppError.If(r.CreditLimit != c.CreditLimit && !ops.Me.Is(Role.Accountant), "Hạn mức nợ do kế toán đặt.");
+            AppError.If(r.CreditLimit != c.CreditLimit && !ops.Me.Can("customers.credit"), "Hạn mức nợ do kế toán đặt.");
             (c.Phone, c.Name, c.Kind, c.Email, c.Address, c.TaxCode, c.InvoiceName, c.CreditLimit, c.Note, c.IsActive) = (phone, r.Name.Need("tên khách", 100), r.Kind, r.Email.Mail(), r.Address.Cut(300), r.TaxCode.Cut(20), r.InvoiceName.Cut(200), r.CreditLimit, r.Note.Cut(1000), r.IsActive);
             // Người không xem được số tài khoản đầy đủ thì cũng không ghi đè.
-            if (ops.Me.Is(Role.Accountant, Role.Operations)) (c.BankBin, c.BankAccount, c.BankHolder) = (r.BankBin.Bin(), r.BankAccount.Cut(30), r.BankHolder.Cut(100).ToUpperInvariant());
+            if (ops.Me.Can("customers.bank")) (c.BankBin, c.BankAccount, c.BankHolder) = (r.BankBin.Bin(), r.BankAccount.Cut(30), r.BankHolder.Cut(100).ToUpperInvariant());
             Credential? made = null;
             if (id == 0) { var p = Passwords.Generate(); Passwords.Set(c, p); db.Customers.Add(c); await db.SaveChangesAsync(); ops.OpenAccounts(null, c); made = new(c.Phone, c.Name, p); }
             ops.Log(id == 0 ? "Thêm khách" : "Sửa khách", $"{c.Name} {c.Phone}, hạn mức {c.CreditLimit.Vnd()}");
             return new { c.Id, made };
         });
-        g.MapPost("/", (CustomerReq r, Ops ops) => Save(0, r, ops)).Allow(Role.Support, Role.Operations, Role.Accountant);
-        g.MapPut("/{id:int}", (int id, CustomerReq r, Ops ops) => Save(id, r, ops)).Allow(Role.Support, Role.Operations, Role.Accountant);
-        g.MapPost("/{id:int}/reset-password", (int id, Ops ops) => ops.Run(async () => { var c = await ops.Db.Customers.Mine(ops.Me, ops.Db).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khách hàng"); return Auth.Reset(ops, c, c.Phone, c.Name); })).Allow(Role.Support, Role.Operations);
+        g.MapPost("/", (CustomerReq r, Ops ops) => Save(0, r, ops)).Need("customers.edit");
+        g.MapPut("/{id:int}", (int id, CustomerReq r, Ops ops) => Save(id, r, ops)).Need("customers.edit");
+        g.MapPost("/{id:int}/reset-password", (int id, Ops ops) => ops.Run(async () => { var c = await ops.Db.Customers.Mine(ops.Me, ops.Db).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khách hàng"); return Auth.Reset(ops, c, c.Phone, c.Name); })).Need("customers.password");
         g.MapGet("/{id:int}/statement", async (int id, DateOnly from, DateOnly to, ShipDb db, Me me) =>
         {
             me.Whole();
@@ -165,6 +165,6 @@ public static class Customers
                 opening = await db.Entries.Where(e => e.AccountId == acc && e.Txn!.At < a).SumAsync(e => e.Amount),
                 rows = await db.Entries.Where(e => e.AccountId == acc && e.Txn!.At >= a && e.Txn.At < b).OrderBy(e => e.Id).Select(e => new { e.Id, e.Txn!.At, e.Txn.OrderCode, e.Label, e.Amount, e.After }).ToListAsync()
             };
-        }).Allow(Role.Accountant, Role.Operations, Role.Support);
+        }).Need("customers.statement");
     }
 }

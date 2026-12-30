@@ -16,7 +16,7 @@ public static class Money
     private static async Task<Dictionary<AccountKind, decimal>> Sums(ShipDb db, DateTimeOffset? until = null) => await db.Entries.Where(e => until == null || e.Txn!.At < until).GroupBy(e => e.Account!.Kind).Select(g => new { g.Key, S = g.Sum(e => e.Amount) }).ToDictionaryAsync(x => x.Key, x => x.S);
     public static void Map(RouteGroupBuilder api)
     {
-        var g = api.MapGroup("/money").Allow(Role.Accountant).WholeCompany();
+        var g = api.MapGroup("/money").Need("money.view").WholeCompany();
         g.MapGet("/overview", async (ShipDb db) =>
         {
             var s = await Sums(db);
@@ -37,11 +37,11 @@ public static class Money
             var text = q.Cut(60).ToUpperInvariant();
             return await db.Cash.Where(c => (kind == null || c.Kind == kind) && (status == null || c.Status == status) && (text == "" || c.Code.Contains(text) || c.BankRef.Contains(text) || c.Account!.Driver!.Phone.Contains(text) || c.Account.Customer!.Phone.Contains(text))).OrderByDescending(c => c.Id).Select(c => new { c.Id, c.Code, c.Kind, c.Status, c.Amount, c.BankBin, c.BankAccount, c.BankHolder, c.BankRef, c.Note, c.At, c.DoneAt, Who = c.Account!.DriverId != null ? c.Account.Driver!.FullName : c.Account.Customer!.Name, Phone = c.Account.DriverId != null ? c.Account.Driver!.Phone : c.Account.Customer!.Phone, IsDriver = c.Account.DriverId != null }).Paged(page ?? 1, size);
         });
-        g.MapPost("/requests/{id:int}/done", (int id, CashDone r, Ops ops) => ops.Run(() => ops.DoneCash(id, r.BankRef)));
+        g.MapPost("/requests/{id:int}/done", (int id, CashDone r, Ops ops) => ops.Run(() => ops.DoneCash(id, r.BankRef))).Need("money.cash");
         // Chuyển khoản theo lô: một mã giao dịch chung, đánh số từng dòng.
-        g.MapPost("/requests/done", (CashDoneMany r, Ops ops) => ops.Run(async () => { AppError.If(r.Ids is not { Count: > 0 and <= 500 }, "Chọn từ 1 đến 500 lệnh."); var code = r.BankRef.Need("mã lô chuyển khoản", 50); foreach (var (id, i) in r.Ids.Distinct().Order().Select((x, i) => (x, i))) await ops.DoneCash(id, r.Ids.Count == 1 ? code : $"{code}/{i + 1}"); }));
-        g.MapPost("/requests/{id:int}/refuse", (int id, ReasonReq r, Ops ops) => ops.Run(() => ops.RefuseCash(id, r.Reason)));
-        g.MapPost("/cod-batch", (AmountReq r, Ops ops) => ops.Run(async () => { var (made, noBank, total) = await ops.CodBatch(r.Amount); return new { made, noBank, total }; }));
+        g.MapPost("/requests/done", (CashDoneMany r, Ops ops) => ops.Run(async () => { AppError.If(r.Ids is not { Count: > 0 and <= 500 }, "Chọn từ 1 đến 500 lệnh."); var code = r.BankRef.Need("mã lô chuyển khoản", 50); foreach (var (id, i) in r.Ids.Distinct().Order().Select((x, i) => (x, i))) await ops.DoneCash(id, r.Ids.Count == 1 ? code : $"{code}/{i + 1}"); })).Need("money.cash");
+        g.MapPost("/requests/{id:int}/refuse", (int id, ReasonReq r, Ops ops) => ops.Run(() => ops.RefuseCash(id, r.Reason))).Need("money.cash");
+        g.MapPost("/cod-batch", (AmountReq r, Ops ops) => ops.Run(async () => { var (made, noBank, total) = await ops.CodBatch(r.Amount); return new { made, noBank, total }; })).Need("money.cash");
         g.MapGet("/cod", async (ShipDb db, int? page, int? size) => await db.Accounts.Where(a => a.Kind == AccountKind.Cod && a.Balance > 0).OrderByDescending(a => a.Balance).Select(a => new { a.Id, a.CustomerId, a.Customer!.Name, a.Customer.Phone, a.Balance, a.Held, HasBank = a.Customer.BankAccount != "", Oldest = db.Entries.Where(e => e.AccountId == a.Id && e.Amount > 0 && (db.Cash.Where(c => c.AccountId == a.Id && c.Status == CashStatus.Done).Max(c => c.DoneAt) == null || e.Txn!.At > db.Cash.Where(c => c.AccountId == a.Id && c.Status == CashStatus.Done).Max(c => c.DoneAt))).Min(e => (DateTimeOffset?)e.Txn!.At) }).Paged(page ?? 1, size));
         g.MapPost("/adjust", (WalletAdjust r, Ops ops) => ops.Run(async () =>
         {
@@ -51,15 +51,15 @@ public static class Money
             var a = r.DriverId is { } d ? await ops.DriverAccount(d) : await ops.CustomerAccount(AccountKind.Wallet, r.CustomerId!.Value);
             await ops.Post(TxnKind.Adjust, why, null, (a, r.Amount > 0 ? "Cộng: " + why : "Trừ: " + why, r.Amount.Whole()), (await ops.Company(AccountKind.Adjust), why, -r.Amount.Whole()));
             ops.Log("Điều chỉnh ví", $"{(r.DriverId is null ? "khách" : "tài xế")} #{r.DriverId ?? r.CustomerId}: {r.Amount.Vnd()}. {why}");
-        }));
+        })).Need("money.adjust");
         g.MapPost("/cod-fund", (MoveReq r, Ops ops) => ops.Run(async () =>
         {
             var v = r.Amount.Whole();
             AppError.If(v == 0 || Math.Abs(v) > 100_000_000_000, "Số tiền không hợp lệ.");
             await ops.Post(TxnKind.Transfer, $"Chuyển quỹ thu hộ. {r.Note}".Trim(), null, (await ops.Company(AccountKind.Bank), v > 0 ? "Chuyển sang tài khoản thu hộ" : "Nhận lại từ tài khoản thu hộ", v), (await ops.Company(AccountKind.BankCod), "Tài khoản thu hộ", -v));
             ops.Log("Chuyển quỹ thu hộ", v.Vnd());
-        }));
-        g.MapPost("/reverse/{id:long}", (long id, ReasonReq r, Ops ops) => ops.Run(() => ops.Reverse(id, r.Reason)));
+        })).Need("money.cash");
+        g.MapPost("/reverse/{id:long}", (long id, ReasonReq r, Ops ops) => ops.Run(() => ops.Reverse(id, r.Reason))).Need("money.adjust");
         g.MapGet("/ledger", async (ShipDb db, AccountKind? kind, DateOnly? from, DateOnly? to, string? q, int? page, int? size) =>
         {
             var x = db.Txns.AsNoTracking().AsQueryable();
@@ -89,7 +89,7 @@ public static class Money
             AppError.If(r.Vat > s.GetValueOrDefault(AccountKind.TaxVat) || r.Pit > s.GetValueOrDefault(AccountKind.TaxPit), "Số nộp lớn hơn số đang giữ.");
             await ops.Post(TxnKind.TaxPaid, $"Nộp thuế thay tài xế. {r.Note}".Trim(), null, (await ops.Company(AccountKind.TaxVat), "Nộp thuế GTGT", -r.Vat), (await ops.Company(AccountKind.TaxPit), "Nộp thuế TNCN", -r.Pit), (await ops.Company(AccountKind.Bank), "Chuyển khoản nộp thuế", r.Vat + r.Pit));
             ops.Log("Nộp thuế thay tài xế", (r.Vat + r.Pit).Vnd());
-        }));
+        })).Need("money.tax");
         // Bảng kê cước theo khách để lập hóa đơn ở phần mềm hóa đơn điện tử.
         g.MapGet("/invoices", async (ShipDb db, Ops ops, DateOnly from, DateOnly to) =>
         {

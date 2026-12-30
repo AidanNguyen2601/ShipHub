@@ -55,7 +55,10 @@ public class Me
     public int? Id => User.Id == 0 ? null : User.Id;
     public string Name => User.Id != 0 ? User.FullName : Shown != "" ? Shown : "Hệ thống";
     public By By => User.Id != 0 ? By.Staff : DriverId is not null ? By.Driver : CustomerId is not null ? By.Customer : By.System;
-    public bool Is(params Role[] roles) => User.Id != 0 && (User.Role is Role.Admin or Role.Owner || roles.Contains(User.Role));
+    /// <summary>Quyền thực có của nhân viên, tính lúc xác thực mỗi yêu cầu nên đổi quyền có hiệu lực ngay.</summary>
+    public HashSet<string> Perms { get; set; } = [];
+    /// <summary>Có ít nhất một trong các quyền.</summary>
+    public bool Can(params string[] keys) => User.Id != 0 && keys.Any(Perms.Contains);
     public bool Sees(int regionId) => User.RegionIds.Count == 0 || User.RegionIds.Contains(regionId);
 }
 
@@ -105,9 +108,6 @@ public static class Errors
 
 public static class Ext
 {
-    /// <summary>Giới hạn vai trò; Quản trị và Chủ luôn được phép.</summary>
-    public static TBuilder Allow<TBuilder>(this TBuilder b, params Role[] roles) where TBuilder : IEndpointConventionBuilder =>
-        b.RequireAuthorization(p => p.RequireRole(roles.Concat([Role.Admin, Role.Owner]).Distinct().Select(r => r.ToString()).ToArray()));
     public static string Cut(this string? s, int max) => (s ??= "").Trim() is var t && t.Length > max ? t[..max] : t;
     public static string Need(this string? s, string field, int max = 200)
     {

@@ -24,7 +24,7 @@ public static class Files
         {
             if (!Docs.Contains(kind[4..])) throw AppError.NotFound("Giấy tờ");
             if (me.DriverId == id) { AppError.If(write && await db.Drivers.AnyAsync(d => d.Id == id && d.Status == DriverStatus.Active), "Hồ sơ đã duyệt. Hãy nhờ bộ phận tài xế mở lại để cập nhật giấy tờ."); return; }
-            if (!me.Is(Role.DriverCare, Role.Operations) || !await db.Drivers.Mine(me).AnyAsync(d => d.Id == id)) throw AppError.NotFound("Giấy tờ");
+            if (!me.Can("drivers.private") || !await db.Drivers.Mine(me).AnyAsync(d => d.Id == id)) throw AppError.NotFound("Giấy tờ");
             return;
         }
         if (kind == "ticket")
@@ -73,7 +73,7 @@ public static class Files
         {
             var f = await db.Files.FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Ảnh");
             await Reach(db, me, f.Owner, true);
-            if (me.Id is not null && !f.Owner.StartsWith("doc-") && !me.Is(Role.Operations)) throw AppError.Forbidden();
+            if (me.Id is not null && !f.Owner.StartsWith("doc-") && !me.Can("files.delete")) throw AppError.Forbidden();
             db.Files.Remove(f);
             await db.SaveChangesAsync();
             File.Delete(PathOf(cfg, id));

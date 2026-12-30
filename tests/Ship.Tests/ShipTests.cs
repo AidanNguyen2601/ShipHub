@@ -419,6 +419,61 @@ public class ShipTests(App app) : IClassFixture<App>
     }
 
     [Fact]
+    public async Task Permission_groups_grants_and_denies_take_effect_without_escalation()
+    {
+        async Task Is(HttpClient who, string url, HttpStatusCode code) => Assert.True((await who.GetAsync("/api" + url)).StatusCode == code, $"{url}: mong {code}");
+        async Task<HttpStatusCode> Put(HttpClient who, string url, object body) => (await who.PutAsJsonAsync("/api" + url, body)).StatusCode;
+        var admin = await app.As("admin");
+        var month = "/reports/revenue?from=2026-12-01&to=2026-12-31";
+
+        // Nhóm hệ thống tạo sẵn theo vai trò, mỗi người đã vào nhóm của vai trò mình.
+        var groups = (await admin.Get("/groups")).EnumerateArray().ToList();
+        Assert.Equal(6, groups.Count(g => g.GetProperty("system").ValueKind == JsonValueKind.String));
+        Assert.True(groups.Single(g => g.Str("name") == "Chủ").GetProperty("everything").GetBoolean());
+        Assert.Contains("orders.view", (await (await app.As("cskh")).Get("/auth/me")).GetProperty("perms").EnumerateArray().Select(x => x.GetString()));
+
+        // Nhóm mới chỉ xem báo cáo; người trong nhóm xem được báo cáo nhưng không xem được khiếu nại.
+        var report = (await admin.Post("/groups", new { name = "Chỉ xem báo cáo", perms = new[] { "reports.view" } })).Id();
+        var uid = await app.Do(0, async (_, db) => { var u = Seed.AddUser(db, "xembc", "Người xem báo cáo", Role.Support, App.Password); await db.SaveChangesAsync(); u.GroupIds = [report]; await db.SaveChangesAsync(); return u.Id; });
+        var viewer = await app.As("xembc");
+        await Is(viewer, month, HttpStatusCode.OK);
+        await Is(viewer, "/tickets", HttpStatusCode.Forbidden);
+        var body = new { userName = "xembc", fullName = "Người xem báo cáo", role = "Support", isActive = true, groupIds = new[] { report }, grants = new[] { "tickets.view" }, denies = Array.Empty<string>() };
+        // Cấp riêng có hiệu lực ngay, không cần đăng nhập lại.
+        Assert.Equal(HttpStatusCode.OK, await Put(admin, $"/users/{uid}", body));
+        await Is(viewer, "/tickets", HttpStatusCode.OK);
+        // Thu hồi riêng thắng cả nhóm.
+        Assert.Equal(HttpStatusCode.OK, await Put(admin, $"/users/{uid}", body with { denies = new[] { "reports.view" } }));
+        await Is(viewer, month, HttpStatusCode.Forbidden);
+        // Bỏ quyền khỏi nhóm thì mọi người trong nhóm mất quyền.
+        Assert.Equal(HttpStatusCode.OK, await Put(admin, $"/groups/{report}", new { name = "Chỉ xem báo cáo", perms = Array.Empty<string>() }));
+        Assert.DoesNotContain("reports.view", (await viewer.Get("/auth/me")).GetProperty("perms").EnumerateArray().Select(x => x.GetString()));
+
+        // Người quản lý tài khoản không phải chủ: chỉ cấp được quyền mình có, không sửa được người nhiều quyền hơn.
+        var opsGroup = groups.Single(g => g.Str("name") == "Quản lý vận hành").Id();
+        await app.Do(0, async (_, db) => { var u = Seed.AddUser(db, "qlnv", "Quản lý nhân sự", Role.Operations, App.Password); await db.SaveChangesAsync(); u.Grants = ["users.manage"]; await db.SaveChangesAsync(); });
+        var hr = await app.As("qlnv");
+        await hr.Fail("/groups", new { name = "Kế toán phụ", perms = new[] { "money.view" } }, HttpStatusCode.Forbidden, "không cấp được");
+        var small = (await hr.Post("/groups", new { name = "Điều phối phụ", perms = new[] { "orders.view", "dispatch.view" } })).Id();
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(hr, $"/users/{uid}", body with { grants = new[] { "money.cash" } }));
+        var owner = await app.Do(0, async (_, db) => await db.Users.Where(u => u.UserName == "chu").Select(u => u.Id).FirstAsync());
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(hr, $"/users/{owner}", new { fullName = "Chủ", role = "Owner", isActive = false }));
+        await hr.Fail($"/users/{owner}/reset-password", null, HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, await Put(hr, $"/groups/{groups.Single(g => g.Str("name") == "Kế toán").Id()}", new { name = "Kế toán", perms = new[] { "orders.view" } }));
+        // Tự đổi quyền của mình cũng bị chặn.
+        var self = await app.Do(0, async (_, db) => await db.Users.Where(u => u.UserName == "qlnv").Select(u => u.Id).FirstAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, await Put(hr, $"/users/{self}", new { fullName = "Quản lý nhân sự", role = "Operations", isActive = true, groupIds = new[] { opsGroup, small }, grants = new[] { "users.manage" } }));
+
+        // Nhóm hệ thống và nhóm còn người không xóa được.
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.DeleteAsync($"/api/groups/{opsGroup}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await Put(admin, $"/users/{uid}", body with { groupIds = new[] { report, small } }));
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.DeleteAsync($"/api/groups/{small}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await Put(admin, $"/users/{uid}", body with { groupIds = new[] { report } }));
+        Assert.Equal(HttpStatusCode.OK, (await admin.DeleteAsync($"/api/groups/{small}")).StatusCode);
+        await Is(admin, "/audit?q=nhóm quyền", HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task Shop_api_key_places_orders_and_webhooks_stay_public()
     {
         var c = await Customer(500_000);

@@ -10,7 +10,9 @@ namespace Ship.Api.Modules;
 
 public record LoginReq(string? UserName, string? Password, string? As = null);
 public record ChangePasswordReq(string? Current, string? New);
-public record UserReq(string? UserName, string? FullName, Role Role, List<int>? RegionIds = null, string? Phone = null, bool IsActive = true);
+/// <summary>GroupIds, Grants, Denies để trống là giữ nguyên; tài khoản mới chưa chọn nhóm thì vào nhóm hệ thống của vai trò.</summary>
+public record UserReq(string? UserName, string? FullName, Role Role, List<int>? RegionIds = null, string? Phone = null, bool IsActive = true, List<int>? GroupIds = null, List<string>? Grants = null, List<string>? Denies = null);
+public record GroupReq(string? Name, string? Note, List<string>? Perms);
 public record SignUpReq(string? Phone, string? Name, string? Password, CustomerKind Kind = CustomerKind.Person);
 public record DriverSignUp(string? Phone, string? FullName, string? Password, int RegionId, int VehicleTypeId, string? Plate, string? VehicleName);
 /// <summary>Tài khoản vừa cấp; mật khẩu chỉ hiển thị một lần.</summary>
@@ -79,43 +81,112 @@ public static class Auth
     {
         api.MapGet("/auth/me", async (Me me, ShipDb db, Ops ops) => new
         {
-            user = new { me.User.Id, me.User.UserName, me.User.FullName, me.User.Role, me.User.RegionIds, me.User.MustChangePassword }, today = Clock.Today, supportLimit = (await ops.Set()).SupportLimit,
+            user = new { me.User.Id, me.User.UserName, me.User.FullName, me.User.Role, me.User.RegionIds, me.User.MustChangePassword }, perms = me.Perms.Order(), today = Clock.Today, supportLimit = (await ops.Set()).SupportLimit,
             regions = await db.Regions.Where(r => r.IsActive && (me.User.RegionIds.Count == 0 || me.User.RegionIds.Contains(r.Id))).OrderBy(r => r.Id).ToListAsync(), vehicles = await db.VehicleTypes.OrderBy(v => v.SortOrder).ToListAsync()
         });
         api.MapPost("/auth/change-password", (ChangePasswordReq r, Me me, ShipDb db, IConfiguration cfg) => Change(r, me.User, db, cfg));
 
         // Người bị giới hạn khu vực không cấp được tài khoản, để không tự mở rộng vùng của mình qua người khác.
-        var g = api.MapGroup("/users").Allow().WholeCompany();
-        static void Fill(Me me, User u, UserReq r)
+        var g = api.MapGroup("/users").Need("users.manage").WholeCompany();
+        static async Task Fill(Ops ops, User u, UserReq r)
         {
+            var me = ops.Me;
             if (u.Role == Role.Admin && me.User.Role != Role.Admin || r.Role == Role.Admin && me.User.Role != Role.Admin) throw AppError.Forbidden();
-            (u.FullName, u.Phone, u.Role, u.RegionIds, u.IsActive) = (r.FullName.Need("họ tên", 100), r.Phone.Cut(20), r.Role, r.RegionIds?.Distinct().ToList() ?? [], r.IsActive);
+            var self = u.Id != 0 && u.Id == me.Id;
+            var groups = r.GroupIds?.Distinct().ToList() ?? (u.Id == 0 && Perms.GroupOf(ops.Db, r.Role) is { } first ? [first] : u.GroupIds);
+            var (grants, denies) = (r.Grants is null ? u.Grants : Perms.Clean(r.Grants), r.Denies is null ? u.Denies : Perms.Clean(r.Denies));
+            AppError.If(groups.Count > 0 && await ops.Db.PermGroups.CountAsync(x => groups.Contains(x.Id)) != groups.Count, "Có nhóm quyền không tồn tại.");
+            AppError.If(self && (!groups.Order().SequenceEqual(u.GroupIds.Order()) || !grants.Order().SequenceEqual(u.Grants.Order()) || !denies.Order().SequenceEqual(u.Denies.Order())), "Không thể tự đổi quyền của mình.");
+            await Guard(ops, u, new User { Role = r.Role, GroupIds = groups, Grants = grants, Denies = denies });
+            (u.FullName, u.Phone, u.Role, u.RegionIds, u.IsActive, u.GroupIds, u.Grants, u.Denies) = (r.FullName.Need("họ tên", 100), r.Phone.Cut(20), r.Role, r.RegionIds?.Distinct().ToList() ?? [], r.IsActive, groups, grants, denies);
         }
-        g.MapGet("/", async (ShipDb db) => await db.Users.OrderBy(u => u.UserName).Select(u => new { u.Id, u.UserName, u.FullName, u.Phone, u.Role, u.RegionIds, u.IsActive }).ToListAsync());
-        g.MapPost("/", (UserReq r, Me me, Ops ops) => ops.Run(async () =>
+        g.MapGet("/", async (ShipDb db) =>
+        {
+            var groups = await db.PermGroups.AsNoTracking().ToListAsync();
+            var users = await db.Users.AsNoTracking().OrderBy(u => u.UserName).ToListAsync();
+            return users.Select(u => new { u.Id, u.UserName, u.FullName, u.Phone, u.Role, u.RegionIds, u.IsActive, u.GroupIds, u.Grants, u.Denies, Perms = Effective(groups, u).Order() });
+        });
+        g.MapPost("/", (UserReq r, Ops ops) => ops.Run(async () =>
         {
             var password = Passwords.Generate();
             var u = new User { UserName = r.UserName.Need("tên đăng nhập", 50).ToLowerInvariant(), MustChangePassword = true, Role = r.Role };
             AppError.If(await ops.Db.Users.AnyAsync(x => x.UserName == u.UserName), "Tên đăng nhập đã có.");
-            Fill(me, u, r);
+            await Fill(ops, u, r);
             Passwords.Set(u, password);
             ops.Db.Users.Add(u);
-            ops.Log("Tạo tài khoản", $"{u.UserName} ({u.Role})");
+            ops.Log("Tạo tài khoản", $"{u.UserName} ({u.Role}), nhóm {string.Join(", ", u.GroupIds)}");
             return new Credential(u.UserName, u.FullName, password);
         }));
         g.MapPut("/{id:int}", (int id, UserReq r, Me me, Ops ops) => ops.Run(async () =>
         {
             var u = await ops.Db.Users.FindAsync(id) ?? throw AppError.NotFound("Người dùng");
             AppError.If(u.Id == me.Id && (!r.IsActive || r.Role != u.Role), "Không thể tự khóa hoặc tự đổi vai trò của mình.");
-            ops.Log("Sửa tài khoản", $"{u.UserName}: {u.Role} → {r.Role}, {(r.IsActive ? "hoạt động" : "khóa")}");
-            Fill(me, u, r);
+            var before = $"{u.Role}, nhóm [{string.Join(", ", u.GroupIds)}], cấp [{string.Join(", ", u.Grants)}], thu hồi [{string.Join(", ", u.Denies)}]";
+            await Fill(ops, u, r);
+            ops.Log("Sửa tài khoản", $"{u.UserName}: {before} → {u.Role}, nhóm [{string.Join(", ", u.GroupIds)}], cấp [{string.Join(", ", u.Grants)}], thu hồi [{string.Join(", ", u.Denies)}], {(r.IsActive ? "hoạt động" : "khóa")}");
         }));
         g.MapPost("/{id:int}/reset-password", (int id, Me me, Ops ops) => ops.Run(async () =>
         {
             var u = await ops.Db.Users.FindAsync(id) ?? throw AppError.NotFound("Người dùng");
             if (u.Role == Role.Admin && me.User.Role != Role.Admin) throw AppError.Forbidden();
+            await Guard(ops, u, null);
             return Reset(ops, u, u.UserName, u.FullName);
         }));
+
+        // ---------- Nhóm quyền ----------
+        api.MapGet("/perms", () => Perms.All.Select(p => new { p.Key, p.Feature, p.Action })).Need("users.manage");
+        var pg = api.MapGroup("/groups").Need("users.manage").WholeCompany();
+        pg.MapGet("/", async (ShipDb db) =>
+        {
+            var used = (await db.Users.Select(u => u.GroupIds).ToListAsync()).SelectMany(x => x).GroupBy(x => x).ToDictionary(x => x.Key, x => x.Count());
+            return (await db.PermGroups.AsNoTracking().OrderBy(x => x.System == null).ThenBy(x => x.Id).ToListAsync()).Select(x => new { x.Id, x.Name, x.Note, x.Perms, x.Everything, x.System, Users = used.GetValueOrDefault(x.Id) });
+        });
+        async Task<object> SaveGroup(int id, GroupReq r, Ops ops) => await ops.Run(async () =>
+        {
+            var x = id == 0 ? new PermGroup() : await ops.Db.PermGroups.FirstOrDefaultAsync(a => a.Id == id) ?? throw AppError.NotFound("Nhóm quyền");
+            var name = r.Name.Need("tên nhóm", 60);
+            AppError.If(await ops.Db.PermGroups.AnyAsync(a => a.Name == name && a.Id != id), "Tên nhóm đã có.");
+            // Nhóm có mọi quyền giữ nguyên quyền; chỉ đổi tên và ghi chú.
+            var perms = x.Everything ? x.Perms : Perms.Clean(r.Perms);
+            var me = ops.Me;
+            if (me.User.Role != Role.Admin)
+            {
+                if (x.Everything || x.Perms.Any(p => !me.Perms.Contains(p))) throw new AppError("Nhóm này có quyền bạn không có, bạn không sửa được.", 403);
+                if (perms.FirstOrDefault(p => !me.Perms.Contains(p)) is { } over) throw new AppError($"Bạn không có quyền {Label(over)} nên không cấp được cho nhóm.", 403);
+            }
+            var (added, removed) = (perms.Except(x.Perms).ToList(), x.Perms.Except(perms).ToList());
+            (x.Name, x.Note, x.Perms) = (name, r.Note.Cut(300), perms);
+            if (id == 0) ops.Db.PermGroups.Add(x);
+            await ops.Db.SaveChangesAsync();
+            ops.Log(id == 0 ? "Thêm nhóm quyền" : "Sửa nhóm quyền", $"{x.Name}: thêm [{string.Join(", ", added)}], bỏ [{string.Join(", ", removed)}]");
+            return new { x.Id };
+        });
+        pg.MapPost("/", (GroupReq r, Ops ops) => SaveGroup(0, r, ops));
+        pg.MapPut("/{id:int}", (int id, GroupReq r, Ops ops) => SaveGroup(id, r, ops));
+        pg.MapDelete("/{id:int}", (int id, Ops ops) => ops.Run(async () =>
+        {
+            var x = await ops.Db.PermGroups.FirstOrDefaultAsync(a => a.Id == id) ?? throw AppError.NotFound("Nhóm quyền");
+            AppError.If(x.System is not null, "Nhóm hệ thống không xóa được; có thể bỏ bớt quyền của nhóm.");
+            var n = (await ops.Db.Users.Select(u => u.GroupIds).ToListAsync()).Count(l => l.Contains(id));
+            AppError.If(n > 0, $"Còn {n} người trong nhóm. Chuyển họ sang nhóm khác trước khi xóa.");
+            if (ops.Me.User.Role != Role.Admin && (x.Everything || x.Perms.Any(p => !ops.Me.Perms.Contains(p)))) throw new AppError("Nhóm này có quyền bạn không có, bạn không xóa được.", 403);
+            ops.Db.PermGroups.Remove(x);
+            ops.Log("Xóa nhóm quyền", x.Name);
+        }));
+    }
+    private static string Label(string key) => Perms.All.FirstOrDefault(p => p.Key == key) is { } p ? $"\"{p.Feature}: {p.Action}\"" : key;
+    private static HashSet<string> Effective(List<PermGroup> groups, User u) => u.Role == Role.Admin ? [.. Perms.Keys] : Perms.Resolve(groups.Any(g => g.Everything && u.GroupIds.Contains(g.Id)), groups.Where(g => u.GroupIds.Contains(g.Id)).SelectMany(g => g.Perms), u.Grants, u.Denies);
+    /// <summary>
+    /// Chống tự nâng quyền: người không phải Quản trị chỉ sửa được người có quyền không vượt quá mình,
+    /// và chỉ cấp được những quyền mình đang có.
+    /// </summary>
+    private static async Task Guard(Ops ops, User target, User? next)
+    {
+        var me = ops.Me;
+        if (me.User.Role == Role.Admin) return;
+        var groups = await ops.Db.PermGroups.AsNoTracking().ToListAsync();
+        if (target.Id != 0 && target.Id != me.Id && Effective(groups, target).FirstOrDefault(p => !me.Perms.Contains(p)) is { } has) throw new AppError($"Người này có quyền {Label(has)} mà bạn không có, bạn không sửa được.", 403);
+        if (next is not null && Effective(groups, next).FirstOrDefault(p => !me.Perms.Contains(p)) is { } over) throw new AppError($"Bạn không có quyền {Label(over)} nên không cấp được.", 403);
     }
     public static Credential Reset(Ops ops, Login l, string name, string full)
     {

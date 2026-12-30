@@ -75,6 +75,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             var user = await db.Users.FindAsync(id);
             if (user is null || !user.IsActive || user.Stamp.ToString() != stamp || user.Role.ToString() != who.FindFirst("role")?.Value) { ctx.Fail("expired"); return; }
             me.User = user;
+            me.Perms = await Perms.Of(db, user);
         }
     };
 });

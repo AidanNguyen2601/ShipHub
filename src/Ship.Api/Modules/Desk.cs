@@ -12,7 +12,6 @@ public record SurgeReq(decimal Percent, int Minutes, string? Note);
 /// <summary>Bàn điều phối: đơn, bản đồ, gán tài xế, gom chuyến.</summary>
 public static class Desk
 {
-    private static readonly Role[] Crew = [Role.Operations, Role.Dispatcher];
     private static async Task<int> Lane(Ops ops, int order)
     {
         var region = await ops.Db.Orders.Where(o => o.Id == order).Select(o => (int?)o.RegionId).FirstOrDefaultAsync();
@@ -36,7 +35,7 @@ public static class Desk
             if (from is { } f) { var a = f.Start(); x = x.Where(o => o.CreatedAt >= a); }
             if (to is { } t) { var b = t.AddDays(1).Start(); x = x.Where(o => o.CreatedAt < b); }
             return await Views.Rows(db, x.OrderByDescending(o => o.Id)).Paged(page ?? 1, size);
-        });
+        }).Need("orders.view");
         api.MapGet("/orders/{id:int}", async (int id, Ops ops) =>
         {
             await Lane(ops, id);
@@ -46,9 +45,9 @@ public static class Desk
                 order = await Views.Order(ops, o, Eye.Staff), photos = await Views.Photos(ops.Db, o), events = await Views.Events(ops.Db, id),
                 offers = o.TripId is null ? [] : await ops.Db.Offers.Where(f => f.TripId == o.TripId).OrderBy(f => f.Id).Select(f => new { f.Id, Driver = f.Driver!.FullName, f.DriverId, f.SentAt, f.AnsweredAt, f.Answer, f.Km }).ToListAsync(),
                 track = o.TripId is null ? [] : await ops.Db.Track.Where(p => p.TripId == o.TripId).OrderBy(p => p.At).Select(p => new { p.Lat, p.Lng, p.At }).Take(3000).ToListAsync(),
-                txns = !ops.Me.Is(Role.Accountant, Role.Operations, Role.Support) ? [] : await ops.Db.Txns.Where(t => t.OrderId == id).OrderBy(t => t.Id).Select(t => new { t.Id, t.At, t.Kind, t.Memo, Entries = t.Entries.OrderBy(e => e.Id).Select(e => new { Account = e.Account!.Kind, e.Label, e.Amount }).ToList() }).ToListAsync()
+                txns = !ops.Me.Can("orders.money") ? [] : await ops.Db.Txns.Where(t => t.OrderId == id).OrderBy(t => t.Id).Select(t => new { t.Id, t.At, t.Kind, t.Memo, Entries = t.Entries.OrderBy(e => e.Id).Select(e => new { Account = e.Account!.Kind, e.Label, e.Amount }).ToList() }).ToListAsync()
             };
-        });
+        }).Need("orders.view");
         // Đặt đơn hộ khách gọi tổng đài. Số lạ thì mở tài khoản mới, khách tự đặt mật khẩu qua tổng đài sau.
         api.MapPost("/orders", async (StaffOrderReq r, Ops ops) =>
         {
@@ -66,17 +65,17 @@ public static class Desk
             });
             var o = await CustomerApi.Place(ops, id, r.Order!, Source.Staff);
             return new { o.Id, o.Code };
-        }).Allow([.. Crew, Role.Support]);
+        }).Need("orders.create");
         api.MapPost("/quote", (QuoteReq r, Ops ops) => PublicApi.Ask(ops, r, null));
-        api.MapPost("/orders/{id:int}/cancel", async (int id, ReasonReq r, bool? charge, Ops ops) => await ops.Run(await Lane(ops, id), () => { ops.Log("Hủy đơn", $"#{id}: {r.Reason}"); return ops.Cancel(id, r.Reason, charge == true ? By.Customer : By.Staff); })).Allow([.. Crew, Role.Support]);
-        api.MapPost("/orders/{id:int}/tolls/{fee:int}", async (int id, int fee, bool yes, Ops ops) => await ops.Run(await Lane(ops, id), () => { ops.Log(yes ? "Duyệt phí phát sinh" : "Từ chối phí phát sinh", $"Đơn #{id}, khoản #{fee}"); return ops.DecideToll(id, fee, yes, null); })).Allow([.. Crew, Role.Support]);
+        api.MapPost("/orders/{id:int}/cancel", async (int id, ReasonReq r, bool? charge, Ops ops) => await ops.Run(await Lane(ops, id), () => { ops.Log("Hủy đơn", $"#{id}: {r.Reason}"); return ops.Cancel(id, r.Reason, charge == true ? By.Customer : By.Staff); })).Need("orders.cancel");
+        api.MapPost("/orders/{id:int}/tolls/{fee:int}", async (int id, int fee, bool yes, Ops ops) => await ops.Run(await Lane(ops, id), () => { ops.Log(yes ? "Duyệt phí phát sinh" : "Từ chối phí phát sinh", $"Đơn #{id}, khoản #{fee}"); return ops.DecideToll(id, fee, yes, null); })).Need("orders.cancel");
         // Tài xế mất máy hoặc hết pin: điều phối bấm thay từng bước.
         api.MapPost("/orders/{id:int}/step", async (int id, string act, int? stop, StopDone? r, Ops ops) => await ops.Run(await Lane(ops, id), async () =>
         {
             ops.NoPhoto = true;
             ops.Log("Bấm thay tài xế", $"Đơn #{id}: {act}");
             await (act switch { "arrive" when stop is null => ops.ArrivePickup(id, null), "arrive" => ops.ArriveStop(id, stop.Value, null), "pickup" => ops.PickUp(id, null), "deliver" => ops.Deliver(id, stop ?? 0, r ?? new(null, null), null), "fail" => ops.FailStop(id, stop ?? 0, r?.Receiver, null), "return" => ops.ReturnGoods(id, null), _ => throw new AppError("Bước không hợp lệ.") });
-        })).Allow(Crew);
+        })).Need("orders.step");
 
         // ---------- Bản đồ ----------
         api.MapGet("/live", async (ShipDb db, Me me, Ops ops, int? region) =>
@@ -94,16 +93,16 @@ public static class Desk
             var day = Clock.Today.Start();
             var today = await db.Orders.AsNoTracking().Mine(me).Where(o => (region == null || o.RegionId == region) && (o.CreatedAt >= day || o.DoneAt >= day)).GroupBy(o => o.Status).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
             return new { now, trips, drivers, waiting = await db.Orders.Mine(me).CountAsync(o => o.Status == OrderStatus.Waiting && o.Service == ServiceKind.SameDay && (region == null || o.RegionId == region)), today, tickets = await db.Tickets.Mine(me).CountAsync(t => t.Status == TicketStatus.Open), pendingDrivers = await db.Drivers.Mine(me).CountAsync(d => d.Status == DriverStatus.Pending) };
-        });
+        }).Need("dispatch.view");
         api.MapGet("/trips/{id:int}/candidates", async (int id, Ops ops) =>
         {
             await LaneOfTrip(ops, id);
             var t = await ops.Trip(id);
             var need = await ops.NeedOf(t.Orders);
             return new { need, list = (await ops.Nearby(t, 30, false)).Take(30).Select(x => new { x.D.Id, x.D.FullName, x.D.Phone, x.D.Plate, x.D.Rating, km = Math.Round(x.Km, 1), x.Free, short_ = x.Free < need, busy = ops.Db.Trips.Any(b => b.DriverId == x.D.Id && b.Status == TripStatus.Active), refused = t.Offers.Any(f => f.DriverId == x.D.Id && f.Answer is Answer.Declined or Answer.Expired) }) };
-        }).Allow(Crew);
-        api.MapPost("/trips/{id:int}/assign", async (int id, AssignReq r, Ops ops) => { var lane = await LaneOfTrip(ops, id); await ops.Me.Driver(ops.Db, r.DriverId); await ops.Run(lane, () => ops.Assign(id, r.DriverId)); }).Allow(Crew);
-        api.MapPost("/trips/{id:int}/leave", async (int id, ReasonReq r, Ops ops) => await ops.Run(await LaneOfTrip(ops, id), () => { ops.Log("Đổi tài xế", $"Chuyến #{id}: {r.Reason}"); return ops.Leave(id, r.Reason, true); })).Allow(Crew);
+        }).Need("dispatch.assign");
+        api.MapPost("/trips/{id:int}/assign", async (int id, AssignReq r, Ops ops) => { var lane = await LaneOfTrip(ops, id); await ops.Me.Driver(ops.Db, r.DriverId); await ops.Run(lane, () => ops.Assign(id, r.DriverId)); }).Need("dispatch.assign");
+        api.MapPost("/trips/{id:int}/leave", async (int id, ReasonReq r, Ops ops) => await ops.Run(await LaneOfTrip(ops, id), () => { ops.Log("Đổi tài xế", $"Chuyến #{id}: {r.Reason}"); return ops.Leave(id, r.Reason, true); })).Need("dispatch.assign");
         api.MapPost("/trips/{id:int}/reopen", async (int id, Ops ops) => await ops.Run(await LaneOfTrip(ops, id), async () =>
         {
             var t = await ops.Trip(id);
@@ -111,7 +110,7 @@ public static class Desk
             t.Offers.RemoveAll(f => f.Answer is Answer.Expired);
             (t.SearchAt, t.OpenAt, t.AlertAt) = (Clock.UtcNow, null, null);
             foreach (var o in t.Orders.Where(o => o.Open)) ops.Say(o, "Điều phối cho tìm lại từ đầu");
-        })).Allow(Crew);
+        })).Need("dispatch.assign");
 
         // ---------- Gom chuyến ----------
         api.MapGet("/batches", async (int region, Ops ops) =>
@@ -121,13 +120,13 @@ public static class Desk
             var ids = plans.SelectMany(p => p.OrderIds).ToList();
             var orders = await ops.Db.Orders.AsNoTracking().Where(o => ids.Contains(o.Id)).Select(o => new { o.Id, o.Code, o.Goods, o.WeightKg, o.CodTotal, o.Fare, o.CreatedAt, Customer = o.Customer!.Name, Stops = o.Stops.OrderBy(s => s.Seq).Select(s => new { s.Id, s.Seq, s.Address, s.Name, s.Lat, s.Lng }).ToList() }).ToListAsync();
             return new { plans, orders, at = (await ops.Set()).BatchAt };
-        }).Allow(Crew);
+        }).Need("batches.manage");
         api.MapPost("/batches", async (MakeReq r, Ops ops) =>
         {
             AppError.If(!ops.Me.Sees(r.RegionId), "Khu vực này không thuộc phần việc của bạn.");
             AppError.If(r.Plans is not { Count: > 0 }, "Chưa chọn chuyến nào.");
             return await ops.Run(r.RegionId, async () => { var codes = new List<string>(); foreach (var p in r.Plans) codes.Add((await ops.MakeTrip(r.RegionId, p)).Code); ops.Log("Gom chuyến", string.Join(", ", codes)); return new { codes }; });
-        }).Allow(Crew);
+        }).Need("batches.manage");
         api.MapPost("/regions/{id:int}/surge", (int id, SurgeReq r, Ops ops) => ops.Run(async () =>
         {
             var x = await ops.Db.Regions.FirstOrDefaultAsync(a => a.Id == id) ?? throw AppError.NotFound("Khu vực");
@@ -135,6 +134,6 @@ public static class Desk
             AppError.If(r.Percent is < 0 or > 100 || r.Minutes is < 0 or > 1440, "Tăng giá từ 0 đến 100%, tối đa 24 giờ.");
             (x.SurgePercent, x.SurgeUntil, x.SurgeNote) = (r.Percent, r.Percent == 0 ? null : Clock.UtcNow.AddMinutes(r.Minutes == 0 ? 60 : r.Minutes), r.Note.Cut(60));
             ops.Log("Điều chỉnh giá theo nhu cầu", $"{x.Name}: {r.Percent:0.#}%, {r.Minutes} phút, {r.Note}");
-        })).Allow(Role.Operations);
+        })).Need("pricing.surge");
     }
 }

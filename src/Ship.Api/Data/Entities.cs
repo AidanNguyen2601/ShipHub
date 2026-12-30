@@ -46,6 +46,22 @@ public class User : Login
     public bool MustChangePassword { get; set; }
     /// <summary>Khu vực được giao; để trống là mọi khu vực.</summary>
     public List<int> RegionIds { get; set; } = [];
+    /// <summary>Nhóm quyền. Vai trò chỉ còn là chức danh và trang mở đầu, trừ Quản trị luôn có mọi quyền.</summary>
+    public List<int> GroupIds { get; set; } = [];
+    /// <summary>Quyền cấp riêng cho người này, ngoài các nhóm.</summary>
+    public List<string> Grants { get; set; } = [];
+    /// <summary>Quyền thu hồi riêng, thắng cả nhóm lẫn quyền cấp riêng.</summary>
+    public List<string> Denies { get; set; } = [];
+}
+public class PermGroup : Entity
+{
+    public string Name { get; set; } = "";
+    public string Note { get; set; } = "";
+    public List<string> Perms { get; set; } = [];
+    /// <summary>Có mọi quyền, kể cả quyền thêm sau này.</summary>
+    public bool Everything { get; set; }
+    /// <summary>Nhóm hệ thống tạo theo vai trò: không xóa được.</summary>
+    public Role? System { get; set; }
 }
 public class AuditLog { public long Id { get; set; } public DateTimeOffset At { get; set; } public int? UserId { get; set; } public User? User { get; set; } public string Action { get; set; } = ""; public string Detail { get; set; } = ""; }
 public class StoredFile { public Guid Id { get; set; } public string Owner { get; set; } = ""; public string Name { get; set; } = ""; public string ContentType { get; set; } = ""; public long Size { get; set; } public DateTimeOffset At { get; set; } }

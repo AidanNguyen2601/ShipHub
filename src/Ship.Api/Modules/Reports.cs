@@ -21,7 +21,7 @@ public static class Reports
             return new
             {
                 today = new { orders = today.Count, done = today.Count(r => r.Status == OrderStatus.Completed), cancelled = today.Count(r => r.Status == OrderStatus.Cancelled), running = await q.CountAsync(o => o.Status == OrderStatus.Assigned || o.Status == OrderStatus.AtPickup || o.Status == OrderStatus.Delivering || o.Status == OrderStatus.Returning), searching = await q.CountAsync(o => o.Status == OrderStatus.Searching), waiting = await q.CountAsync(o => o.Status == OrderStatus.Waiting), batch = await q.CountAsync(o => o.Status == OrderStatus.Waiting && o.Service == ServiceKind.SameDay), findSeconds = found.Count == 0 ? (int?)null : (int)found[found.Count / 2] },
-                money = me.Is(Role.Accountant, Role.Operations) ? new { gross = today.Where(r => r.Status == OrderStatus.Completed).Sum(r => r.Gross), commission = today.Where(r => r.Status == OrderStatus.Completed).Sum(r => r.Commission) } : null,
+                money = me.Can("reports.view") ? new { gross = today.Where(r => r.Status == OrderStatus.Completed).Sum(r => r.Gross), commission = today.Where(r => r.Status == OrderStatus.Completed).Sum(r => r.Commission) } : null,
                 alerts = await db.Trips.Mine(me).CountAsync(t => t.Status == TripStatus.Searching && t.AlertAt != null && (region == null || t.RegionId == region)),
                 online = await db.Drivers.Mine(me).CountAsync(d => d.Online && (region == null || d.RegionId == region)), busy = await db.Trips.Mine(me).CountAsync(t => t.Status == TripStatus.Active && (region == null || t.RegionId == region)),
                 pendingDrivers = await db.Drivers.Mine(me).CountAsync(d => d.Status == DriverStatus.Pending), tickets = await db.Tickets.Mine(me).CountAsync(t => t.Status != TicketStatus.Closed), cash = me.Limited() ? 0 : await db.Cash.CountAsync(c => c.Status == CashStatus.Waiting),
@@ -30,7 +30,7 @@ public static class Reports
                 hours = Enumerable.Range(0, 24).Select(h => new { hour = h, orders = today.Count(r => r.CreatedAt.Local().Hour == h) })
             };
         });
-        var g = api.MapGroup("/reports").Allow(Role.Operations, Role.Accountant);
+        var g = api.MapGroup("/reports").Need("reports.view");
         g.MapGet("/revenue", async (ShipDb db, Ops ops, Me me, DateOnly from, DateOnly to, int? region) =>
         {
             var (a, b) = Range(from, to);

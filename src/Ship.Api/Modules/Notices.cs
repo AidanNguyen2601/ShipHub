@@ -51,7 +51,7 @@ public static class Notices
                 gate.Ready, gate.Project, error = gate.LastError, drivers = await db.Devices.CountAsync(d => d.DriverId != null), customers = await db.Devices.CountAsync(d => d.CustomerId != null),
                 made = await db.Notices.CountAsync(n => n.At > from), reached = await db.Notices.CountAsync(n => n.At > from && n.Reached), failed = await db.Notices.CountAsync(n => n.At > from && n.PushedAt != null && !n.Reached && n.Error != "")
             };
-        }).Allow(Role.Operations);
+        }).Need("notify.view");
         api.MapPost("/drivers/message", (DriverMessage r, Ops ops) => ops.Run(async () =>
         {
             var (title, body, me) = (r.Title.Need("tiêu đề", 100), r.Body.Need("nội dung", 300), ops.Me);
@@ -64,6 +64,6 @@ public static class Notices
             foreach (var id in ids) ops.TellDriver(id, NoticeKind.Message, title, body);
             ops.Log("Nhắn tài xế", $"{ids.Count} người: {title}");
             return new { count = ids.Count };
-        })).Allow(Role.Operations, Role.DriverCare, Role.Dispatcher);
+        })).Need("drivers.message");
     }
 }
