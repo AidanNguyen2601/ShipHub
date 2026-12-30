@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { App, Button, Checkbox, DatePicker, Drawer, Empty, Form, Image, Input, InputNumber, Modal, Popconfirm, Result, Select, Space, Spin, Switch, Table, TimePicker, Upload, type InputNumberProps, type SelectProps, type TableProps } from 'antd'
-import { CameraOutlined, DeleteOutlined, FileExcelOutlined, PaperClipOutlined, PlusOutlined } from '@ant-design/icons'
+import { App, Button, Checkbox, DatePicker, Drawer, Empty, Form, Image, Input, InputNumber, Modal, Popconfirm, Popover, Result, Select, Space, Spin, Switch, Table, TimePicker, Upload, type InputNumberProps, type SelectProps, type TableProps } from 'antd'
+import { CameraOutlined, DeleteOutlined, FileExcelOutlined, HolderOutlined, PaperClipOutlined, PlusOutlined, SettingOutlined } from '@ant-design/icons'
 import dayjs, { type Dayjs } from 'dayjs'
 import { call, download, photo, type Role } from './api'
 import { locale, t, tm, tr } from './i18n'
@@ -84,30 +84,90 @@ export function Ask({ title, text, reason, ok, danger, onOk, children, extra }: 
 
 // ---------- Bảng ----------
 export type Col = { title: ReactNode; key?: string; dataIndex?: string; num?: boolean; money?: boolean; render?: (v: any, r: any) => ReactNode; text?: (r: any) => string | number | null; width?: number | string; className?: string; align?: 'right' | 'center'; fixed?: any; onCell?: any }
-type GridProps = Omit<TableProps<any>, 'columns'> & { cols: (Col | false | null | undefined)[]; empty?: ReactNode; bar?: ReactNode; file?: string; whole?: () => Promise<any[]>; total?: boolean }
+type GridProps = Omit<TableProps<any>, 'columns'> & { cols: (Col | false | null | undefined)[]; empty?: ReactNode; bar?: ReactNode; file?: string; whole?: () => Promise<any[]>; total?: boolean; view?: string }
 async function toExcel(name: string, cols: Col[], rows: any[]) {
   const { default: write } = await import('write-excel-file/browser')
   const list = cols.filter(c => typeof c.title === 'string' && c.title).map(c => ({ ...c, title: tr(c.title as string) }))
   const cell = (c: Col, r: any) => { const raw = c.text ? c.text(r) : c.dataIndex ? r[c.dataIndex] : null; if (raw == null || raw === '') return null; if (typeof raw === 'number') return { value: raw, type: Number, format: '#,##0.###' }; return { value: /^\d{4}-\d\d-\d\dT/.test(raw) ? dayjs(raw).format('HH:mm DD/MM/YYYY') : /^\d{4}-\d\d-\d\d$/.test(raw) ? d(raw) : String(raw), type: String } }
   await (write as any)([list.map(c => ({ value: c.title as string, fontWeight: 'bold', backgroundColor: '#F8DCE7' })), ...rows.map(r => list.map(c => cell(c, r)))], { columns: list.map(c => ({ width: c.num || c.money ? 16 : 24 })) }).toFile(`${name} ${dayjs().format('DD-MM-YYYY')}.xlsx`)
 }
-/** file: tên tệp khi xuất Excel; có thì hiện nút xuất. whole: lấy đủ mọi trang. total: cộng các cột số ở dòng cuối. */
-export function Grid({ cols, empty, bar, file, whole, total, ...p }: GridProps) {
+/** Cách xem một bảng do người dùng chỉnh: cột ẩn, thứ tự, độ rộng, số dòng mỗi trang. Lưu theo trình duyệt. */
+type View = { hidden?: string[]; order?: string[]; widths?: Record<string, number>; size?: number }
+const sizes = [20, 50, 100]
+function useView(key?: string) {
+  const name = key && `ship.grid.${key}`
+  const [v, setV] = useState<View>(() => { try { return name ? JSON.parse(localStorage.getItem(name) ?? '{}') : {} } catch { return {} } })
+  const save = (next: View | ((v: View) => View)) => setV(old => { const x = typeof next === 'function' ? next(old) : next; if (name) try { localStorage.setItem(name, JSON.stringify(x)) } catch { /* trình duyệt chặn lưu trữ */ } return x })
+  return [v, save] as const
+}
+/** Số dòng mỗi trang của một danh sách, nhớ theo đường dẫn API. */
+function usePageSize(key: string, first: number) {
+  const name = `ship.size.${key}`
+  const [n, setN] = useState(() => { const x = Number(localStorage.getItem(name)); return sizes.includes(x) ? x : first })
+  return [n, (x: number) => { setN(x); try { localStorage.setItem(name, String(x)) } catch { /* trình duyệt chặn lưu trữ */ } }] as const
+}
+const colId = (c: Col, i: number) => c.key ?? c.dataIndex ?? (typeof c.title === 'string' && c.title ? c.title : `#${i}`)
+/** Ô tiêu đề có tay kéo ở mép phải để đổi độ rộng cột. */
+function Th({ onGrip, ...p }: any) {
+  if (!onGrip) return <th {...p} />
+  return <th {...p}>{p.children}<span className="grip" role="separator" aria-orientation="vertical" aria-label={t('Kéo để đổi độ rộng cột')} onClick={e => e.stopPropagation()} onMouseDown={e => { e.preventDefault(); e.stopPropagation(); onGrip(e) }} /></th>
+}
+/** Ẩn hiện cột và kéo thả để đổi thứ tự. */
+function Columns2({ list, view, save }: { list: { id: string; title: string }[]; view: View; save: (v: View) => void }) {
+  const [drag, setDrag] = useState<number | null>(null), hidden = new Set(view.hidden ?? [])
+  const move = (from: number, to: number) => { const ids = list.map(x => x.id), [x] = ids.splice(from, 1); ids.splice(to, 0, x); save({ ...view, order: ids }) }
+  return <div className="colset">
+    <p className="soft">{t('Bỏ chọn để ẩn cột, kéo để đổi thứ tự. Kéo mép tiêu đề cột để đổi độ rộng.')}</p>
+    <ul>{list.map((c, i) => <li key={c.id} draggable onDragStart={() => setDrag(i)} onDragOver={e => e.preventDefault()} onDrop={() => { if (drag !== null && drag !== i) move(drag, i); setDrag(null) }} onDragEnd={() => setDrag(null)} className={drag === i ? 'drag' : ''}>
+      <HolderOutlined className="hold" aria-hidden />
+      <Checkbox checked={!hidden.has(c.id)} disabled={!hidden.has(c.id) && list.length - hidden.size <= 1} onChange={e => save({ ...view, hidden: e.target.checked ? [...hidden].filter(x => x !== c.id) : [...hidden, c.id] })}>{c.title}</Checkbox>
+      <span className="ud"><Button size="small" type="text" aria-label={t('Lên')} disabled={i === 0} onClick={() => move(i, i - 1)}>↑</Button><Button size="small" type="text" aria-label={t('Xuống')} disabled={i === list.length - 1} onClick={() => move(i, i + 1)}>↓</Button></span></li>)}</ul>
+    <Button size="small" onClick={() => save({ size: view.size })}>{t('Về mặc định')}</Button>
+  </div>
+}
+/**
+ * file: tên tệp khi xuất Excel; có thì hiện nút xuất và cho chỉnh cột. whole: lấy đủ mọi trang. total: cộng các cột số ở dòng cuối.
+ * view: khóa lưu cách xem; mặc định theo trang và tên tệp.
+ */
+export function Grid({ cols, empty, bar, file, whole, total, view: viewKey, ...p }: GridProps) {
   const { message } = App.useApp(), [busy, setBusy] = useState(false)
-  const list = (cols.filter(Boolean) as Col[]).map(c => typeof c.title === 'string' && c.title ? { ...c, title: tr(c.title) } : c), rows = (p.dataSource ?? []) as any[]
-  return <>{(bar || file) && <div className="bar"><div>{bar}</div>{file && <Button icon={<FileExcelOutlined />} disabled={!rows.length} loading={busy} onClick={async () => { setBusy(true); try { await toExcel(file, list, whole ? await whole() : rows) } catch (e) { message.error((e as Error).message) } setBusy(false) }}>{t('Xuất Excel')}</Button>}</div>}
-    <Table<any> rowKey="id" size="middle" scroll={{ x: 'max-content' }} pagination={rows.length > 50 && p.pagination === undefined ? { pageSize: 50, showSizeChanger: false } : p.pagination ?? false} locale={{ emptyText: <None text={empty ?? t('Chưa có dữ liệu')} /> }} {...(({ pagination, ...x }) => x)(p)}
-      columns={list.map(({ num, money: m, text: _, ...c }, i) => ({ ...c, fixed: i > 0 && i === list.length - 1 && !c.title && c.key && innerWidth > 900 ? 'right' as const : undefined, key: c.key ?? c.dataIndex ?? i, align: num || m ? 'right' as const : c.align, className: `${c.className ?? ''} ${num || m ? 'num' : ''}`, render: c.render ?? (num ? q : m ? money : undefined) }))}
+  const key = viewKey ?? (file ? `${location.pathname.replace(/\/\d+/g, '/:id')}|${file.replace(/[\d-]+/g, '').trim()}` : undefined)
+  const [view, save] = useView(key)
+  const all = (cols.filter(Boolean) as Col[]).map((c, i) => ({ ...(typeof c.title === 'string' && c.title ? { ...c, title: tr(c.title) } : c), id: colId(c, i) }))
+  // Cột không có tiêu đề (nút thao tác) luôn hiện và đứng cuối.
+  const named = all.filter(c => typeof c.title === 'string' && c.title), rank = (id: string) => { const i = (view.order ?? []).indexOf(id); return i < 0 ? 1e3 + all.findIndex(c => c.id === id) : i }
+  const shown = key ? [...named.filter(c => !(view.hidden ?? []).includes(c.id)).sort((a, b) => rank(a.id) - rank(b.id)), ...all.filter(c => !named.includes(c))] : all
+  const list = shown.map(c => key && view.widths?.[c.id] ? { ...c, width: view.widths[c.id] } : c), rows = (p.dataSource ?? []) as any[]
+  const sized = !!key && !!view.widths && Object.keys(view.widths).length > 0
+  // Kéo mép cột: lần đầu đo mọi cột đang hiện để bảng giữ nguyên bố cục, rồi chỉ đổi cột đang kéo.
+  const grip = (id: string) => (e: React.MouseEvent) => {
+    const row = (e.target as HTMLElement).closest('tr')!, cells = [...row.children] as HTMLElement[], start = e.clientX
+    const base: Record<string, number> = { ...view.widths }
+    list.forEach((c, i) => { if (cells[i] && base[c.id] === undefined) base[c.id] = Math.round(cells[i].getBoundingClientRect().width) })
+    const w0 = base[id] ?? 120
+    const onMove = (m: MouseEvent) => save(v => ({ ...v, widths: { ...base, [id]: Math.max(60, Math.round(w0 + m.clientX - start)) } }))
+    const onUp = () => { removeEventListener('mousemove', onMove); removeEventListener('mouseup', onUp); document.body.classList.remove('resizing') }
+    document.body.classList.add('resizing'); addEventListener('mousemove', onMove); addEventListener('mouseup', onUp)
+  }
+  const [local, setLocal] = useState(view.size ?? 50)
+  const clientPage = p.pagination === undefined && rows.length > sizes[0] ? { pageSize: local, showSizeChanger: true, pageSizeOptions: sizes, showTotal: (n: number) => t('{n} dòng', { n: q(n) }), onShowSizeChange: (_: number, n: number) => { setLocal(n); if (key) save(v => ({ ...v, size: n })) } } : undefined
+  const tune = key && named.length > 1
+  return <>{(bar || file) && <div className="bar"><div>{bar}</div><Space>{tune && <Popover trigger="click" placement="bottomRight" title={t('Cột hiển thị')} content={<Columns2 list={named.sort((a, b) => rank(a.id) - rank(b.id)).map(c => ({ id: c.id, title: c.title as string }))} view={view} save={save} />}><Button icon={<SettingOutlined />}>{t('Cột')}</Button></Popover>}
+      {file && <Button icon={<FileExcelOutlined />} disabled={!rows.length} loading={busy} onClick={async () => { setBusy(true); try { await toExcel(file, list, whole ? await whole() : rows) } catch (e) { message.error((e as Error).message) } setBusy(false) }}>{t('Xuất Excel')}</Button>}</Space></div>}
+    <Table<any> rowKey="id" size="middle" tableLayout={sized ? 'fixed' : undefined} scroll={{ x: sized ? list.reduce((a, c) => a + (typeof c.width === 'number' ? c.width : 120), 0) : 'max-content' }} pagination={clientPage ?? p.pagination ?? false} locale={{ emptyText: <None text={empty ?? t('Chưa có dữ liệu')} /> }} {...(({ pagination, ...x }) => x)(p)}
+      components={key ? { header: { cell: Th } } : undefined}
+      columns={list.map(({ num, money: m, text: _, id, ...c }, i) => ({ ...c, fixed: i > 0 && i === list.length - 1 && !c.title && c.key && innerWidth > 900 ? 'right' as const : undefined, key: id, align: num || m ? 'right' as const : c.align, className: `${c.className ?? ''} ${num || m ? 'num' : ''}`, render: c.render ?? (num ? q : m ? money : undefined), onHeaderCell: key && c.title ? () => ({ onGrip: grip(id) }) as any : undefined }))}
       summary={total && rows.length ? () => <Table.Summary.Row className="sum">{list.map((c, i) => <Table.Summary.Cell key={i} index={i} align={c.num || c.money ? 'right' : undefined}>{i === 0 ? t('Tổng') : (c.num || c.money) && c.dataIndex ? (c.money ? money : q)(rows.reduce((a, r) => a + (Number(r[c.dataIndex!]) || 0), 0)) : ''}</Table.Summary.Cell>)}</Table.Summary.Row> : undefined} /></>
 }
-/** Danh sách lấy từng trang từ máy chủ. Dùng: <Grid {...list.grid} />. */
-export function useList(path: string, size = 50) {
+/** Danh sách lấy từng trang từ máy chủ, chọn 20, 50 hoặc 100 dòng mỗi trang. Dùng: <Grid {...list.grid} />. */
+export function useList(path: string, first = 50) {
+  const [size, setSize] = usePageSize(path.split('?')[0], first)
   const [at, setAt] = useState({ path, page: 1 }), page = at.path === path ? at.page : 1
   const url = (p: number, n: number) => `${path}${path.includes('?') ? '&' : '?'}page=${p}&size=${n}`
   const r = useQuery<any>({ queryKey: [url(page, size)], queryFn: () => call('GET', url(page, size)), placeholderData: keepPreviousData })
   const total = r.data?.total ?? 0
   const whole = async () => { const all: any[] = []; for (let p = 1; p <= 100; p++) { const x = await call('GET', url(p, 100)); all.push(...x.items); if (all.length >= x.total) break } return all }
-  return { data: r.data, error: r.error, grid: { loading: r.isLoading, dataSource: r.data?.items, whole, pagination: total > size ? { current: page, pageSize: size, total, showSizeChanger: false, showTotal: (n: number) => t('{n} dòng', { n: q(n) }), onChange: (p: number) => setAt({ path, page: p }) } : false as const } }
+  return { data: r.data, error: r.error, grid: { loading: r.isLoading, dataSource: r.data?.items, whole, pagination: total > sizes[0] ? { current: r.data?.page ?? page, pageSize: size, total, showSizeChanger: true, pageSizeOptions: sizes, showTotal: (n: number) => t('{n} dòng', { n: q(n) }), onChange: (p: number, n: number) => { if (n !== size) { setSize(n); setAt({ path, page: 1 }) } else setAt({ path, page: p }) } } : false as const } }
 }
 
 // ---------- Ô nhập ----------
