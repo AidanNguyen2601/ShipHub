@@ -7,7 +7,7 @@ import { call, download, photo, type Role } from './api'
 
 export interface Region { id: number; code: string; name: string; lat: number; lng: number; radiusKm: number; surgePercent: number; surgeUntil?: string; surgeNote: string }
 export interface Vehicle { id: number; code: string; name: string; icon: string; maxKg: number; lengthCm: number; widthCm: number; heightCm: number; maxStops: number; note: string; isActive: boolean }
-export interface Session { user: { id: number; userName: string; fullName: string; role: Role; regionIds: number[] }; regions: Region[]; vehicles: Vehicle[]; today: string; supportLimit: number; is: (...r: Role[]) => boolean; logout: () => void }
+export interface Session { user: { id: number; userName: string; fullName: string; role: Role; regionIds: number[] }; regions: Region[]; vehicles: Vehicle[]; today: string; supportLimit: number; is: (...r: Role[]) => boolean; logout: () => void; /** Không bị giới hạn khu vực: mới xem được sổ tiền, nhật ký và sửa danh mục dùng chung. */ allRegions: boolean }
 export const SessionCtx = createContext<Session>(null!)
 export const useSession = () => useContext(SessionCtx)
 

@@ -84,7 +84,8 @@ public static class Auth
         });
         api.MapPost("/auth/change-password", (ChangePasswordReq r, Me me, ShipDb db, IConfiguration cfg) => Change(r, me.User, db, cfg));
 
-        var g = api.MapGroup("/users").Allow();
+        // Người bị giới hạn khu vực không cấp được tài khoản, để không tự mở rộng vùng của mình qua người khác.
+        var g = api.MapGroup("/users").Allow().WholeCompany();
         static void Fill(Me me, User u, UserReq r)
         {
             if (u.Role == Role.Admin && me.User.Role != Role.Admin || r.Role == Role.Admin && me.User.Role != Role.Admin) throw AppError.Forbidden();

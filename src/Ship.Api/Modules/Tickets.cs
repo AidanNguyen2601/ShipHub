@@ -57,17 +57,17 @@ public static class Tickets
     public static void Map(RouteGroupBuilder api)
     {
         var g = api.MapGroup("/tickets").Allow(Role.Support, Role.Operations, Role.Dispatcher, Role.DriverCare);
-        g.MapGet("/", async (ShipDb db, string? tab, string? q, int? page, int? size) =>
+        g.MapGet("/", async (ShipDb db, Me me, string? tab, string? q, int? page, int? size) =>
         {
             var text = q.Cut(60);
-            return await db.Tickets.Where(t => tab == "closed" ? t.Status == TicketStatus.Closed : tab == "all" || t.Status != TicketStatus.Closed).Where(t => text == "" || t.Code.Contains(text.ToUpper()) || t.Order!.Code.Contains(text.ToUpper()) || t.Customer!.Phone.Contains(text) || EF.Functions.ILike(t.Customer.Name, "%" + text + "%")).OrderByDescending(t => t.Id)
+            return await db.Tickets.Mine(me).Where(t => tab == "closed" ? t.Status == TicketStatus.Closed : tab == "all" || t.Status != TicketStatus.Closed).Where(t => text == "" || t.Code.Contains(text.ToUpper()) || t.Order!.Code.Contains(text.ToUpper()) || t.Customer!.Phone.Contains(text) || EF.Functions.ILike(t.Customer.Name, "%" + text + "%")).OrderByDescending(t => t.Id)
                 .Select(t => new { t.Id, t.Code, t.Kind, t.Status, t.At, t.Refund, OrderCode = t.Order!.Code, Customer = t.Customer!.Name, Driver = t.Driver!.FullName, Staff = t.User!.FullName, First = t.Notes.OrderBy(n => n.Id).Select(n => n.Text).First(), LastBy = t.Notes.OrderByDescending(n => n.Id).Select(n => n.By).First() }).Paged(page ?? 1, size);
         });
-        g.MapGet("/{id:int}", async (int id, ShipDb db) => { if (!await db.Tickets.AnyAsync(t => t.Id == id)) throw AppError.NotFound("Khiếu nại"); return await One(db, id, true); });
-        g.MapPost("/", (StaffTicketReq r, Ops ops) => ops.Run(async () => { var t = New(r.Kind, await ops.Order(r.OrderId), r.Text.Need("nội dung", 2000), By.Staff, ops.Me.Name); (t.UserId, t.Status) = (ops.Me.Id, TicketStatus.Working); ops.Db.Tickets.Add(t); await ops.Db.SaveChangesAsync(); return new { t.Id }; }));
+        g.MapGet("/{id:int}", async (int id, ShipDb db, Me me) => { await me.Ticket(db, id); return await One(db, id, true); });
+        g.MapPost("/", (StaffTicketReq r, Ops ops) => ops.Run(async () => { await ops.Me.Order(ops.Db, r.OrderId); var t = New(r.Kind, await ops.Order(r.OrderId), r.Text.Need("nội dung", 2000), By.Staff, ops.Me.Name); (t.UserId, t.Status) = (ops.Me.Id, TicketStatus.Working); ops.Db.Tickets.Add(t); await ops.Db.SaveChangesAsync(); return new { t.Id }; }));
         g.MapPost("/{id:int}/notes", (int id, TextReq r, Ops ops) => ops.Run(async () =>
         {
-            var t = await ops.Db.Tickets.FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khiếu nại");
+            var t = await ops.Db.Tickets.Mine(ops.Me).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khiếu nại");
             if (t.Status == TicketStatus.Open) t.Status = TicketStatus.Working;
             t.UserId ??= ops.Me.Id;
             ops.Db.Set<TicketNote>().Add(new() { TicketId = id, At = Clock.UtcNow, By = By.Staff, Who = ops.Me.Name, Text = r.Text.Need("nội dung", 2000), Inside = r.Inside });
@@ -75,7 +75,7 @@ public static class Tickets
         }));
         g.MapPost("/{id:int}/close", (int id, TextReq r, Ops ops) => ops.Run(async () =>
         {
-            var t = await ops.Db.Tickets.FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khiếu nại");
+            var t = await ops.Db.Tickets.Mine(ops.Me).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khiếu nại");
             AppError.If(t.Status == TicketStatus.Closed, "Khiếu nại đã đóng.");
             (t.Status, t.ClosedAt) = (TicketStatus.Closed, Clock.UtcNow);
             t.UserId ??= ops.Me.Id;
@@ -85,7 +85,7 @@ public static class Tickets
         // Nhân viên chăm sóc hoàn trong hạn mức; vượt mức cần quản lý vận hành.
         g.MapPost("/{id:int}/refund", (int id, RefundReq r, Ops ops) => ops.Run(async () =>
         {
-            var t = await ops.Db.Tickets.FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khiếu nại");
+            var t = await ops.Db.Tickets.Mine(ops.Me).FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound("Khiếu nại");
             var limit = (await ops.Set()).SupportLimit;
             var amount = r.Amount.Whole();
             AppError.If(amount <= 0 || t.CustomerId is null, "Số tiền không hợp lệ.");

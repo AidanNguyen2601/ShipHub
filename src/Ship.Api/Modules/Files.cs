@@ -24,12 +24,13 @@ public static class Files
         {
             if (!Docs.Contains(kind[4..])) throw AppError.NotFound("Giấy tờ");
             if (me.DriverId == id) { AppError.If(write && await db.Drivers.AnyAsync(d => d.Id == id && d.Status == DriverStatus.Active), "Hồ sơ đã duyệt. Hãy nhờ bộ phận tài xế mở lại để cập nhật giấy tờ."); return; }
-            if (!me.Is(Role.DriverCare, Role.Operations) || !await db.Drivers.AnyAsync(d => d.Id == id)) throw AppError.NotFound("Giấy tờ");
+            if (!me.Is(Role.DriverCare, Role.Operations) || !await db.Drivers.Mine(me).AnyAsync(d => d.Id == id)) throw AppError.NotFound("Giấy tờ");
             return;
         }
         if (kind == "ticket")
         {
-            if (!await db.Tickets.AnyAsync(t => t.Id == id && (me.Id != null || t.CustomerId == me.CustomerId && me.CustomerId != null || t.DriverId == me.DriverId && me.DriverId != null))) throw AppError.NotFound("Khiếu nại");
+            if (me.Id is not null) { await me.Ticket(db, id); return; }
+            if (!await db.Tickets.AnyAsync(t => t.Id == id && (t.CustomerId == me.CustomerId && me.CustomerId != null || t.DriverId == me.DriverId && me.DriverId != null))) throw AppError.NotFound("Khiếu nại");
             return;
         }
         var order = kind switch
@@ -38,8 +39,8 @@ public static class Files
             "toll" => await db.TollFees.Where(s => s.Id == id).Select(s => (int?)s.OrderId).FirstOrDefaultAsync(),
             "return" or "goods" => id, _ => null
         };
-        var o = await db.Orders.AsNoTracking().Where(x => x.Id == order).Select(x => new { x.CustomerId, x.Trip!.DriverId, x.Status }).FirstOrDefaultAsync();
-        var mine = o is not null && (me.Id is not null || o.CustomerId == me.CustomerId && me.CustomerId is not null && (!write || kind == "goods") || o.DriverId == me.DriverId && me.DriverId is not null);
+        var o = await db.Orders.AsNoTracking().Where(x => x.Id == order).Select(x => new { x.CustomerId, x.Trip!.DriverId, x.Status, x.RegionId }).FirstOrDefaultAsync();
+        var mine = o is not null && (me.Id is not null && me.Sees(o.RegionId) || o.CustomerId == me.CustomerId && me.CustomerId is not null && (!write || kind == "goods") || o.DriverId == me.DriverId && me.DriverId is not null);
         if (!mine) throw AppError.NotFound("Đơn");
         // Bằng chứng giao hàng không thêm bớt sau khi đơn đóng.
         AppError.If(write && me.Id is null && o!.Status is OrderStatus.Completed or OrderStatus.Cancelled, "Đơn đã đóng, không thêm ảnh được.");

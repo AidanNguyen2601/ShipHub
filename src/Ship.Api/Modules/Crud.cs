@@ -27,8 +27,9 @@ public static class Crud
             ops.Log((id == 0 ? "Thêm " : "Sửa ") + label.ToLower(), $"{typeof(T).GetProperty("Name")?.GetValue(e) ?? typeof(T).GetProperty("Code")?.GetValue(e) ?? e.Id}");
             return new { e.Id };
         });
-        g.MapPost(path, (T dto, Ops ops) => Save(0, dto, ops)).Allow(roles);
-        g.MapPut(path + "/{id:int}", (int id, T dto, Ops ops) => Save(id, dto, ops)).Allow(roles);
+        // Danh mục cấu hình dùng chung cho mọi khu vực: người bị giới hạn khu vực không sửa được.
+        g.MapPost(path, (T dto, Ops ops) => Save(0, dto, ops)).Allow(roles).WholeCompany();
+        g.MapPut(path + "/{id:int}", (int id, T dto, Ops ops) => Save(id, dto, ops)).Allow(roles).WholeCompany();
     }
     public static void Remove<T>(this RouteGroupBuilder g, string path, string label, params Role[] roles) where T : Entity =>
         g.MapDelete(path + "/{id:int}", (int id, Ops ops) => ops.Run(async () =>
@@ -36,5 +37,5 @@ public static class Crud
             var e = await ops.Db.Set<T>().FirstOrDefaultAsync(x => x.Id == id) ?? throw AppError.NotFound(label);
             ops.Db.Remove(e);
             ops.Log("Xóa " + label.ToLower(), $"{typeof(T).GetProperty("Name")?.GetValue(e) ?? id}");
-        })).Allow(roles);
+        })).Allow(roles).WholeCompany();
 }

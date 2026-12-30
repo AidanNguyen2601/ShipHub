@@ -19,6 +19,8 @@ const menu: [string, Item[]][] = [
   ['Quản lý', [['/bao-cao', 'Báo cáo', ['Operations', 'Accountant'], <Reports />], ['/bang-gia', 'Bảng giá', ['Operations'], <Setup />], ['/khuyen-mai', 'Mã giảm giá', ['Operations'], <Setup />], ['/thiet-lap', 'Thiết lập', ['Operations', 'Accountant'], <Setup />]]],
 ]
 const home: Partial<Record<Role, string>> = { Dispatcher: '/ban-do', DriverCare: '/tai-xe', Accountant: '/nap-rut', Support: '/khieu-nai' }
+/** Số liệu toàn công ty: máy chủ chặn tài khoản giới hạn khu vực, nên menu cũng ẩn. */
+const companyWide = new Set(['/tien', '/nap-rut', '/thu-ho', '/so', '/thue', '/bang-ke'])
 
 function Login({ onIn }: { onIn: () => void }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState('')
@@ -39,16 +41,17 @@ function Password({ forced, onDone, onCancel }: { forced?: boolean; onDone: () =
 function Shell({ s, onPassword }: { s: Session; onPassword: () => void }) {
   const nav = useNavigate(), at = useLocation(), [show, setShow] = useState(false)
   useEffect(() => { setShow(false); scrollTo(0, 0) }, [at.pathname])
-  const groups = menu.map(([g, items]) => [g, items.filter(i => s.is(...i[2]))] as const).filter(g => g[1].length), w = useGet<any>('/dashboard', 15_000).data
+  const may = (path: string, who: Role[]) => s.is(...who) && (s.allRegions || !companyWide.has(path))
+  const groups = menu.map(([g, items]) => [g, items.filter(i => may(i[0], i[2]))] as const).filter(g => g[1].length), w = useGet<any>('/dashboard', 15_000).data
   const count: Record<string, [number, boolean?]> = w ? { '/ban-do': [w.alerts, true], '/gom': [w.today.batch], '/tai-xe': [w.pendingDrivers], '/khieu-nai': [w.tickets], '/nap-rut': [w.cash] } : {}
-  const first = home[s.user.role] ?? '/', wide = at.pathname === '/ban-do' || at.pathname === '/dat-ho'
+  const own = home[s.user.role], first = own && may(own, menu.flatMap(m => m[1]).find(i => i[0] === own)![2]) ? own : '/', wide = at.pathname === '/ban-do' || at.pathname === '/dat-ho'
   const links = <nav className="side" aria-label="Chính">{groups.map(([g, items]) => <div key={g}><h2>{g}</h2>{items.map(([to, name]) => <NavLink key={to} to={to} end={to === '/'}>{name}{count[to]?.[0] > 0 && <b className={count[to][1] ? 'bad' : ''}>{count[to][0]}</b>}</NavLink>)}</div>)}</nav>
   return <SessionCtx value={s}><div className="shell"><header><Button className="burger" icon={<MenuOutlined />} aria-label="Mở menu" onClick={() => setShow(true)} /><a className="brand" href="/admin">ShipHub</a>
     <Input.Search className="find" placeholder="Mã đơn, điện thoại, tên, địa chỉ" allowClear onSearch={v => v.trim() && nav(`/don?q=${encodeURIComponent(v.trim())}`)} />
     <Dropdown menu={{ items: [{ key: 'pw', label: 'Đổi mật khẩu', onClick: onPassword }, { key: 'site', label: 'Trang dành cho khách', onClick: () => window.open('/', '_blank') }, { type: 'divider' }, { key: 'out', label: 'Đăng xuất', onClick: s.logout }] }} trigger={['click']}><Button className="me" icon={<UserOutlined />}><span className="who">{s.user.fullName}<small>{roles[s.user.role]}</small></span></Button></Dropdown></header>
     <Drawer open={show} onClose={() => setShow(false)} placement="left" size={260} title="ShipHub">{links}</Drawer>
     <div className="body"><aside>{links}</aside><main className={wide ? 'full' : ''}><Suspense fallback={<div className="spin"><Spin /></div>}><Routes>
-      {menu.flatMap(m => m[1]).flatMap(([path, , who, page, more]) => [path, ...more ?? []].map(p => <Route key={p} path={p} element={p === '/' && at.key === 'default' && first !== '/' || !s.is(...who) ? <Navigate to={first} replace /> : page} />))}
+      {menu.flatMap(m => m[1]).flatMap(([path, , who, page, more]) => [path, ...more ?? []].map(p => <Route key={p} path={p} element={p === '/' && at.key === 'default' && first !== '/' || !may(path, who) ? <Navigate to={first} replace /> : page} />))}
       <Route path="*" element={<Navigate to={first} replace />} /></Routes></Suspense></main></div></div></SessionCtx>
 }
 function Gate() {
@@ -60,7 +63,7 @@ function Gate() {
   if (!me.data) return <div className="spin"><Spin /></div>
   const { user, ...rest } = me.data
   if (user.mustChangePassword || pw) return <Password forced={user.mustChangePassword} onDone={() => { setPw(false); me.refetch() }} onCancel={() => user.mustChangePassword ? out() : setPw(false)} />
-  return <Shell onPassword={() => setPw(true)} s={{ user, ...rest, is: (...r) => user.role === 'Admin' || user.role === 'Owner' || r.includes(user.role), logout: out }} />
+  return <Shell onPassword={() => setPw(true)} s={{ user, ...rest, is: (...r) => user.role === 'Admin' || user.role === 'Owner' || r.includes(user.role), logout: out, allRegions: !user.regionIds?.length }} />
 }
 export default function Admin() {
   return <ConfigProvider locale={viVN} theme={{ token: { colorPrimary: '#C2185B', colorLink: '#A8124C', colorSuccess: '#22744A', colorSuccessBg: '#DDEFE4', colorSuccessBorder: '#9CCBB0', colorWarningBg: '#FCF0CC', colorErrorBg: '#F8DACE', colorWarning: '#EBA900', colorError: '#B4380C', colorTextBase: '#2F2833', borderRadius: 3, fontFamily: "'Overpass', sans-serif", fontSize: 15, controlHeight: 36, colorBorder: '#ABA5B0', controlItemBgActive: '#F8DCE7' }, components: { Table: { headerBg: '#E1E4DF', headerColor: '#2F2833', cellPaddingBlockMD: 8, cellPaddingInlineMD: 11 }, Button: { fontWeight: 600 } } }}><AntApp><Gate /></AntApp></ConfigProvider>

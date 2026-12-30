@@ -16,7 +16,7 @@ public static class Money
     private static async Task<Dictionary<AccountKind, decimal>> Sums(ShipDb db, DateTimeOffset? until = null) => await db.Entries.Where(e => until == null || e.Txn!.At < until).GroupBy(e => e.Account!.Kind).Select(g => new { g.Key, S = g.Sum(e => e.Amount) }).ToDictionaryAsync(x => x.Key, x => x.S);
     public static void Map(RouteGroupBuilder api)
     {
-        var g = api.MapGroup("/money").Allow(Role.Accountant);
+        var g = api.MapGroup("/money").Allow(Role.Accountant).WholeCompany();
         g.MapGet("/overview", async (ShipDb db) =>
         {
             var s = await Sums(db);

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -369,6 +370,52 @@ public class ShipTests(App app) : IClassFixture<App>
         await sup.Fail($"/tickets/{t}/refund", new { amount = 100_000, reason = "Hỏng hàng" }, HttpStatusCode.BadRequest, "Hạn mức");
         await (await app.As("quanly")).Post($"/tickets/{t}/refund", new { amount = 500_000, fromDriver = true, reason = "Hỏng hàng" });
         await Books();
+    }
+
+    [Fact]
+    public async Task Region_limited_staff_reach_only_their_region()
+    {
+        const int HN = 2;
+        await app.Do(0, async (_, db) => { if (!await db.Users.AnyAsync(u => u.UserName == "qlhn")) { Seed.AddUser(db, "qlhn", "Quản lý Hà Nội", Role.Operations, App.Password, HN); Seed.AddUser(db, "kthn", "Kế toán Hà Nội", Role.Accountant, App.Password, HN); await db.SaveChangesAsync(); } });
+        var (boss, ops, acc, hn) = (await app.As("quanly"), await app.As("qlhn"), await app.As("kthn"), await app.As("dieuphoihn"));
+        var c = await Customer(500_000);
+        var sg = await Place(c, Req(PayBy.Wallet, stops: [S(A), S(B)]));
+        var ticket = (await boss.Post("/tickets", new { kind = "Other", text = "Thử vùng dữ liệu", orderId = sg.Id })).Id();
+        var (sgDriver, hnDriver) = await app.Do(0, async (_, db) => (await db.Drivers.Where(d => d.RegionId == SG).Select(d => d.Id).FirstAsync(), await db.Drivers.Where(d => d.RegionId == HN).Select(d => d.Id).FirstAsync()));
+        async Task Is(HttpClient who, string url, HttpStatusCode code) => Assert.True((await who.GetAsync("/api" + url)).StatusCode == code, url);
+
+        // Báo cáo: chọn khu vực khác bị chặn; không chọn thì chỉ tính khu vực của mình, kể cả phí thu hộ và bồi hoàn.
+        var month = "from=2026-12-01&to=2026-12-31";
+        foreach (var r in new[] { "revenue", "service", "drivers", "customers", "heat" }) await Is(ops, $"/reports/{r}?{month}&region={SG}", HttpStatusCode.Forbidden);
+        Assert.Equal((await boss.Get($"/reports/revenue?{month}&region={HN}")).GetProperty("total").ToString(), (await ops.Get($"/reports/revenue?{month}")).GetProperty("total").ToString());
+        var hnDrivers = await app.Do(0, async (_, db) => await db.Drivers.Where(d => d.RegionId == HN).Select(d => d.Id).ToListAsync());
+        Assert.All((await ops.Get($"/reports/drivers?{month}")).EnumerateArray(), d => Assert.Contains(d.Id(), hnDrivers));
+        Assert.DoesNotContain((await ops.Get($"/reports/customers?{month}")).EnumerateArray(), x => x.Id() == c);
+        await Is(hn, $"/dashboard?region={SG}", HttpStatusCode.Forbidden);
+        await Is(hn, $"/live?region={SG}", HttpStatusCode.Forbidden);
+        await Is(hn, $"/orders?region={SG}", HttpStatusCode.Forbidden);
+
+        // Tài xế, khách, khiếu nại, ảnh của khu vực khác coi như không có.
+        await Is(hn, $"/drivers/{sgDriver}", HttpStatusCode.NotFound);
+        await Is(hn, $"/drivers/{hnDriver}", HttpStatusCode.OK);
+        await Is(hn, $"/customers/{c}", HttpStatusCode.NotFound);
+        Assert.DoesNotContain((await hn.Get("/customers?size=100")).GetProperty("items").EnumerateArray(), x => x.Id() == c);
+        await Is(hn, $"/tickets/{ticket}", HttpStatusCode.NotFound);
+        Assert.DoesNotContain((await hn.Get("/tickets?tab=all&size=100")).GetProperty("items").EnumerateArray(), x => x.Id() == ticket);
+        await hn.Fail($"/tickets/{ticket}/notes", new { text = "Xin chào" }, HttpStatusCode.NotFound);
+        await hn.Fail("/tickets", new { kind = "Other", text = "Thử", orderId = sg.Id }, HttpStatusCode.NotFound);
+        await Is(hn, $"/files?owner=goods:{sg.Id}", HttpStatusCode.NotFound);
+        await Is(boss, $"/files?owner=goods:{sg.Id}", HttpStatusCode.OK);
+        // Đặt hộ khách: điểm lấy ở khu vực khác bị chặn.
+        var order = new { vehicleTypeId = 1, service = "Now", goods = "Bánh", weightKg = 1, payBy = "SenderCash", stops = new[] { new { lat = A.Lat, lng = A.Lng, address = "1 Lê Lợi", name = "Shop", phone = "0901234567" }, new { lat = B.Lat, lng = B.Lng, address = "2 Điện Biên Phủ", name = "Chị Hoa", phone = "0907654321" } } };
+        await hn.Fail("/orders", new { customerId = c, order }, HttpStatusCode.Forbidden, "không thuộc phần việc");
+
+        // Số liệu toàn công ty và danh mục dùng chung cần tài khoản không giới hạn khu vực.
+        foreach (var url in new[] { "/money/overview", "/money/ledger", $"/customers/{c}/statement?from=2026-12-01&to=2026-12-31" }) await Is(acc, url, HttpStatusCode.Forbidden);
+        await Is(ops, "/audit", HttpStatusCode.Forbidden);
+        await ops.Fail("/peaks", new { name = "Thử", percent = 10, from = "10:00:00", to = "11:00:00" }, HttpStatusCode.Forbidden);
+        Assert.Equal(HttpStatusCode.Forbidden, (await ops.PutAsJsonAsync("/api/settings", await boss.Get("/settings"))).StatusCode);
+        await Is(boss, "/audit", HttpStatusCode.OK);
     }
 
     [Fact]
