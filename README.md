@@ -16,8 +16,9 @@ Mật khẩu nằm trong `.env`: `ADMIN_PASSWORD` cho `admin`, `DEMO_PASSWORD` c
 | Vai trò | Đăng nhập | Ở đâu |
 |---|---|---|
 | Quản trị, chủ | admin, chu | /admin và app |
-| Quản lý vận hành | quanly | /admin và app |
+| Quản lý vận hành | quanly, quanlyhn (chỉ Hà Nội) | /admin và app |
 | Điều phối | dieuphoi, dieuphoihn (chỉ Hà Nội) | /admin và app |
+| Trưởng ca điều phối (nhóm quyền tự tạo, có cấp và thu hồi riêng) | truongca | /admin và app |
 | Quản lý tài xế, kế toán, chăm sóc khách | doitac, ketoan, cskh | /admin |
 | Shop | 0901000001 đến 0901000007 | Trang khách, app |
 | Khách lẻ | 0901000011 đến 0901000015 | Trang khách, app |
@@ -25,6 +26,8 @@ Mật khẩu nằm trong `.env`: `ADMIN_PASSWORD` cho `admin`, `DEMO_PASSWORD` c
 | Tài xế ba gác, van, tải | 0911000016 đến 0911000025 | App |
 
 ## Thử một mình
+Trang **Hướng dẫn** (menu Trợ giúp) có 13 kịch bản nghiệp vụ từng bước, mô tả từng màn hình và câu hỏi thường gặp, bằng tiếng Việt và tiếng Anh.
+
 `DEMO_LIVE=1` bật tài xế ảo: đặt một đơn trên trang khách, vài giây sau có tài xế nhận, chạy nhanh gấp sáu lần thật tới khi giao xong. Tài xế nào có người đăng nhập app thì thôi là ảo. Đặt `DEMO_LIVE=0` khi dùng thật.
 
 ## Bản đồ

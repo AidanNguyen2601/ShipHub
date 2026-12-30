@@ -715,6 +715,9 @@ public class ShipTests(App app) : IClassFixture<App>
         Assert.True(list.GetProperty("canSql").GetBoolean());
         Assert.Equal(StandardReports.All.Length, list.GetProperty("standard").GetArrayLength());
         foreach (var s in StandardReports.All) Assert.True((await admin.Get($"/reports/run/{s.Id}?{month}")).GetProperty("result").GetProperty("columns").GetArrayLength() > 1, s.Id);
+        // Báo cáo động mẫu chạy được.
+        Assert.True(list.GetProperty("saved").GetArrayLength() >= 3);
+        foreach (var s in list.GetProperty("saved").EnumerateArray()) await admin.Get($"/reports/run/{s.GetProperty("id").GetString()}?{month}");
 
         // Doanh thu theo ngày cộng lại bằng báo cáo doanh thu có sẵn.
         decimal Sum(JsonElement r, string col) { var res = r.GetProperty("result"); var i = res.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("name").GetString()).ToList().IndexOf(col); return res.GetProperty("rows").EnumerateArray().Sum(x => x[i].GetDecimal()); }
@@ -756,7 +759,7 @@ public class ShipTests(App app) : IClassFixture<App>
     [Fact]
     public async Task Board_is_per_user_with_company_default()
     {
-        var (admin, boss, acc) = (await app.As("admin"), await app.As("quanly"), await app.As("ketoan"));
+        var (admin, boss, acc) = (await app.As("admin"), await app.As("quanly"), await app.As("cskh"));
         async Task<HttpStatusCode> Put(HttpClient who, string url, object body) => (await who.PutAsJsonAsync("/api" + url, body)).StatusCode;
         var first = await boss.Get("/board");
         Assert.False(first.GetProperty("mine").GetBoolean());
@@ -777,5 +780,20 @@ public class ShipTests(App app) : IClassFixture<App>
         Assert.Equal("hours", (await boss.Get("/board")).GetProperty("widgets")[0].GetProperty("kind").GetString());
         await admin.DeleteAsync("/api/board/default");
         Assert.Equal(Boards.First.Count, (await boss.Get("/board")).GetProperty("widgets").GetArrayLength());
+    }
+
+    /// <summary>Dữ liệu mẫu có đủ ví dụ cho phân quyền, vùng dữ liệu, báo cáo động, bảng điều khiển và nhật ký.</summary>
+    [Fact]
+    public async Task Demo_data_covers_admin_features()
+    {
+        var me = await (await app.As("truongca")).Get("/auth/me");
+        var perms = me.GetProperty("perms").EnumerateArray().Select(p => p.GetString()).ToList();
+        Assert.True(me.GetProperty("demo").GetBoolean());
+        Assert.Contains("tickets.handle", perms);
+        Assert.Contains("customers.edit", perms);
+        Assert.DoesNotContain("batches.manage", perms);
+        Assert.Equal([2], (await (await app.As("quanlyhn")).Get("/auth/me")).GetProperty("user").GetProperty("regionIds").EnumerateArray().Select(x => x.GetInt32()));
+        Assert.True((await (await app.As("ketoan")).Get("/board")).GetProperty("mine").GetBoolean());
+        Assert.True(await app.Do(0, (_, db) => db.Audit.AnyAsync(a => a.Action == "Đăng nhập sai")));
     }
 }

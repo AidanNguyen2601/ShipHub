@@ -135,6 +135,7 @@ public class Demo(ShipDb db, ILogger log)
         }
         Clock.Freeze(null);
         await Today(sg);
+        await Staff(password, hn);
         log.LogInformation("Đã tạo {N} đơn mẫu", await db.Orders.CountAsync());
     }
 
@@ -290,5 +291,48 @@ public class Demo(ShipDb db, ILogger log)
             }
         });
         As();
+    }
+
+    /// <summary>
+    /// Mẫu cho các tính năng quản trị: nhóm quyền tự tạo, người có cấp và thu hồi riêng, quản lý chỉ một khu vực,
+    /// báo cáo động, bảng điều khiển riêng của kế toán, và vài lần đăng nhập trong nhật ký.
+    /// </summary>
+    private async Task Staff(string password, Region hn)
+    {
+        var dispatch = Perms.All.Where(p => p.Default.Contains(Role.Dispatcher)).Select(p => p.Key);
+        var lead = new PermGroup { Name = "Trưởng ca điều phối", Note = "Nhóm mẫu tự tạo: quyền điều phối, thêm khiếu nại và xem báo cáo", Perms = [.. dispatch.Concat(["tickets.view", "tickets.handle", "reports.view"]).Distinct()] };
+        db.PermGroups.Add(lead);
+        await db.SaveChangesAsync();
+        var u = Seed.AddUser(db, "truongca", "Ngô Minh Trí", Role.Dispatcher, password);
+        (u.GroupIds, u.Grants, u.Denies) = ([lead.Id], ["customers.edit"], ["batches.manage"]);
+        Seed.AddUser(db, "quanlyhn", "Dương Thanh Hà", Role.Operations, password, hn.Id);
+        var admin = await db.Users.FirstAsync(x => x.Role == Role.Admin);
+        db.ReportDefs.AddRange(
+            new ReportDef { Name = "Đơn theo nguồn đặt", Group = "Mẫu báo cáo động", Note = "Đơn đặt từ web, app, kết nối API hay tổng đài.", Chart = "bars", UserId = admin.Id, At = Clock.UtcNow, Sql = """
+                SELECT CASE source WHEN 'Web' THEN 'Web' WHEN 'App' THEN 'App' WHEN 'Api' THEN 'Kết nối API' ELSE 'Tổng đài' END AS "Nguồn", count(*) AS "Đơn", sum(gross) FILTER (WHERE status = 'Completed') AS "Cước hoàn tất"
+                FROM orders WHERE created_at >= @from AND created_at < @to AND (cardinality(@regions) = 0 OR region_id = ANY(@regions))
+                GROUP BY source ORDER BY 2 DESC
+                """ },
+            new ReportDef { Name = "Thu hộ theo shop", Group = "Mẫu báo cáo động", Note = "Tiền thu hộ của đơn hoàn tất, theo từng shop.", Chart = "table", UserId = admin.Id, At = Clock.UtcNow, Sql = """
+                SELECT c.name AS "Shop", c.phone AS "Điện thoại", count(*) AS "Đơn có thu hộ", sum(o.cod_total) AS "Tiền thu hộ"
+                FROM orders o JOIN customers c ON c.id = o.customer_id
+                WHERE o.status = 'Completed' AND o.cod_total > 0 AND o.done_at >= @from AND o.done_at < @to
+                GROUP BY c.id, c.name, c.phone ORDER BY 4 DESC
+                """ },
+            new ReportDef { Name = "Tài xế ít đơn", Group = "Mẫu báo cáo động", Note = "Tài xế đang chạy có dưới 3 đơn hoàn tất trong khoảng ngày, để chăm sóc.", Chart = "table", UserId = admin.Id, At = Clock.UtcNow, Sql = """
+                SELECT d.name AS "Tài xế", d.phone AS "Điện thoại", r.name AS "Khu vực", count(o.id) AS "Đơn hoàn tất"
+                FROM drivers d JOIN regions r ON r.id = d.region_id
+                LEFT JOIN orders o ON o.driver_id = d.id AND o.status = 'Completed' AND o.done_at >= @from AND o.done_at < @to
+                WHERE d.status = 'Active' GROUP BY d.id, d.name, d.phone, r.name HAVING count(o.id) < 3 ORDER BY 4, 1
+                """ });
+        // Kế toán tự sắp bảng điều khiển theo việc của mình; người khác dùng bảng có sẵn.
+        db.Boards.Add(new Board
+        {
+            UserId = _u["ketoan"].Id, At = Clock.UtcNow,
+            Widgets = [new("a", "todo", 12), new("b", "report", 4, "s-revenue-day", "number", "month", "Cước tháng này"), new("c", "report", 8, "s-cash", "columns", "30d"), new("d", "report", 12, "s-ledger", "table", "month")],
+        });
+        foreach (var (who, ok, h) in new[] { ("quanly", true, 2), ("dieuphoi", true, 3), ("ketoan", true, 4), ("cskh", false, 5), ("cskh", true, 5) })
+            db.Audit.Add(new AuditLog { At = Clock.UtcNow.AddHours(-h), Action = ok ? "Đăng nhập" : "Đăng nhập sai", UserId = ok ? _u[who].Id : null, Who = ok ? _u[who].FullName : who, Ip = "203.113.0." + (10 + h), Detail = ok ? "Trang quản trị" : "Trang quản trị. Sai mật khẩu" });
+        await db.SaveChangesAsync();
     }
 }

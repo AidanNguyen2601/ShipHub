@@ -4,14 +4,14 @@ import { useQueryClient } from '@tanstack/react-query'
 import { App as AntApp, Alert, Button, ColorPicker, ConfigProvider, Drawer, Dropdown, Form, Input, Menu, Segmented, Select, Spin, Switch, theme, Tooltip } from 'antd'
 import viVN from 'antd/locale/vi_VN'
 import enUS from 'antd/locale/en_US'
-import { ApartmentOutlined, BarChartOutlined, BgColorsOutlined, BookOutlined, CarOutlined, EnvironmentOutlined, FileTextOutlined, FundOutlined, GiftOutlined, HistoryOutlined, HomeOutlined, MenuFoldOutlined, MenuOutlined, MenuUnfoldOutlined, MessageOutlined, MinusSquareOutlined, PercentageOutlined, PhoneOutlined, PlusSquareOutlined, ProfileOutlined, ReconciliationOutlined, RightOutlined, SettingOutlined, SwapOutlined, TagsOutlined, TeamOutlined, UserOutlined, WalletOutlined } from '@ant-design/icons'
+import { ApartmentOutlined, BarChartOutlined, BgColorsOutlined, BookOutlined, CarOutlined, EnvironmentOutlined, FileTextOutlined, FundOutlined, GiftOutlined, HistoryOutlined, HomeOutlined, MenuFoldOutlined, MenuOutlined, MenuUnfoldOutlined, MessageOutlined, MinusSquareOutlined, PercentageOutlined, PhoneOutlined, PlusSquareOutlined, ProfileOutlined, QuestionCircleOutlined, ReconciliationOutlined, RightOutlined, SettingOutlined, SwapOutlined, TagsOutlined, TeamOutlined, UserOutlined, WalletOutlined } from '@ant-design/icons'
 import { call, open, setOnExpired, token, type Role } from '../api'
 import { roles, SessionCtx, useGet, type Session } from '../ui'
 import { lang, langs, setLang, t } from '../i18n'
 import { colors, first as firstPrefs, fonts, paint, setPrefs, usePrefs, type MenuAt } from './prefs'
 import './admin.css'
 
-const Today = lazy(() => import('./pages/Today')), Live = lazy(() => import('./pages/Live')), Orders = lazy(() => import('./pages/Orders')), NewOrder = lazy(() => import('./pages/NewOrder')), Batches = lazy(() => import('./pages/Batches')), Drivers = lazy(() => import('./pages/Drivers')), Customers = lazy(() => import('./pages/Customers')), Tickets = lazy(() => import('./pages/Tickets')), Money = lazy(() => import('./pages/Money')), Reports = lazy(() => import('./pages/Reports')), Setup = lazy(() => import('./pages/Setup')), Audit = lazy(() => import('./pages/Audit')), Bank = lazy(() => import('./pages/Bank'))
+const Today = lazy(() => import('./pages/Today')), Live = lazy(() => import('./pages/Live')), Orders = lazy(() => import('./pages/Orders')), NewOrder = lazy(() => import('./pages/NewOrder')), Batches = lazy(() => import('./pages/Batches')), Drivers = lazy(() => import('./pages/Drivers')), Customers = lazy(() => import('./pages/Customers')), Tickets = lazy(() => import('./pages/Tickets')), Money = lazy(() => import('./pages/Money')), Reports = lazy(() => import('./pages/Reports')), Setup = lazy(() => import('./pages/Setup')), Audit = lazy(() => import('./pages/Audit')), Bank = lazy(() => import('./pages/Bank')), Guide = lazy(() => import('./pages/Guide'))
 
 /** perms: cần ít nhất một trong các quyền; để trống là mọi nhân viên. */
 type Item = [path: string, name: string, perms: string[], page: ReactNode, more?: string[]]
@@ -21,6 +21,7 @@ const menu: [string, Item[]][] = [
   ['Con người', [['/tai-xe', 'Tài xế', ['drivers.view'], <Drivers />, ['/tai-xe/:id']], ['/khach', 'Khách hàng', ['customers.view'], <Customers />, ['/khach/:id']], ['/khieu-nai', 'Khiếu nại', ['tickets.view'], <Tickets />, ['/khieu-nai/:id']]]],
   ['Tiền', [['/tien', 'Đối soát', money, <Money />], ['/nap-rut', 'Nạp, rút', money, <Money />], ['/thu-ho', 'Tiền thu hộ', money, <Money />], ['/so', 'Sổ giao dịch', money, <Money />], ['/thue', 'Thuế tài xế', money, <Money />], ['/bang-ke', 'Bảng kê hóa đơn', money, <Money />]]],
   ['Quản lý', [['/bao-cao', 'Phân tích', ['reports.view'], <Reports />], ['/danh-sach-bao-cao', 'Danh sách báo cáo', ['reports.view'], <Bank />, ['/danh-sach-bao-cao/:id', '/danh-sach-bao-cao/:id/sua']], ['/bang-gia', 'Bảng giá', ['pricing.edit'], <Setup />], ['/khuyen-mai', 'Mã giảm giá', ['vouchers.edit'], <Setup />], ['/thiet-lap', 'Thiết lập', ['settings.edit', 'regions.edit', 'notify.view', 'money.tax', 'users.manage'], <Setup />], ['/nhat-ky', 'Nhật ký thao tác', ['audit.view'], <Audit />]]],
+  ['Trợ giúp', [['/huong-dan', 'Hướng dẫn', [], <Guide />]]],
 ]
 const home: Partial<Record<Role, string>> = { Dispatcher: '/ban-do', DriverCare: '/tai-xe', Accountant: '/nap-rut', Support: '/khieu-nai' }
 /** Số liệu toàn công ty: máy chủ chặn tài khoản giới hạn khu vực, nên menu cũng ẩn. */
@@ -42,7 +43,7 @@ function Password({ forced, onDone, onCancel }: { forced?: boolean; onDone: () =
     <Button type="primary" htmlType="submit" block loading={busy}>{t('Đổi mật khẩu')}</Button><Button type="link" block onClick={onCancel}>{t(forced ? 'Đăng xuất' : 'Quay lại')}</Button></Form></div>
 }
 
-const icons: Record<string, ReactNode> = { '/': <HomeOutlined />, '/ban-do': <EnvironmentOutlined />, '/don': <ProfileOutlined />, '/dat-ho': <PhoneOutlined />, '/gom': <ApartmentOutlined />, '/tai-xe': <CarOutlined />, '/khach': <TeamOutlined />, '/khieu-nai': <MessageOutlined />, '/tien': <ReconciliationOutlined />, '/nap-rut': <SwapOutlined />, '/thu-ho': <WalletOutlined />, '/so': <BookOutlined />, '/thue': <PercentageOutlined />, '/bang-ke': <FileTextOutlined />, '/bao-cao': <BarChartOutlined />, '/danh-sach-bao-cao': <FundOutlined />, '/bang-gia': <TagsOutlined />, '/khuyen-mai': <GiftOutlined />, '/thiet-lap': <SettingOutlined />, '/nhat-ky': <HistoryOutlined /> }
+const icons: Record<string, ReactNode> = { '/': <HomeOutlined />, '/ban-do': <EnvironmentOutlined />, '/don': <ProfileOutlined />, '/dat-ho': <PhoneOutlined />, '/gom': <ApartmentOutlined />, '/tai-xe': <CarOutlined />, '/khach': <TeamOutlined />, '/khieu-nai': <MessageOutlined />, '/tien': <ReconciliationOutlined />, '/nap-rut': <SwapOutlined />, '/thu-ho': <WalletOutlined />, '/so': <BookOutlined />, '/thue': <PercentageOutlined />, '/bang-ke': <FileTextOutlined />, '/bao-cao': <BarChartOutlined />, '/danh-sach-bao-cao': <FundOutlined />, '/huong-dan': <QuestionCircleOutlined />, '/bang-gia': <TagsOutlined />, '/khuyen-mai': <GiftOutlined />, '/thiet-lap': <SettingOutlined />, '/nhat-ky': <HistoryOutlined /> }
 /** Phím tắt: Alt+M thu nhỏ hoặc mở rộng menu, Alt+[ gập mọi nhóm, Alt+] mở mọi nhóm. */
 const keys = [['Alt + M', 'Thu nhỏ hoặc mở rộng menu'], ['Alt + [', 'Gập mọi nhóm menu'], ['Alt + ]', 'Mở mọi nhóm menu']]
 
